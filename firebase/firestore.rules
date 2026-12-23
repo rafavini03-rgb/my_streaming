@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // TROQUE pelo e-mail do dono do acervo (em letras minúsculas).
+    function owner() { return 'SEU_EMAIL@gmail.com'; }
+
+    // O e-mail precisa ter sido confirmado, para ninguém se passar por outro.
+    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isOwner()  { return verified() && request.auth.token.email == owner(); }
+    function isMember() {
+      return isOwner() || (verified() && exists(/databases/$(database)/documents/members/$(request.auth.token.email)));
+    }
+
+    // Catálogo, acesso ao acervo e aviso de versão: todos leem, só o dono muda.
+    match /titles/{id}    { allow read: if isMember(); allow write: if isOwner(); }
+    match /secrets/{id}   { allow read: if isMember(); allow write: if isOwner(); }
+    match /servers/{id}   { allow read: if isMember(); allow write: if isOwner(); }
+    match /meta/{id}      { allow read: if isMember(); allow write: if isOwner(); }
+    match /members/{id}   { allow read, write: if isOwner(); }
+    match /overrides/{id} { allow read, write: if isOwner(); }
+    match /admin/{id}     { allow read: if isOwner(); }
+
+    // Perfis, progresso, favoritos e listas: só a própria conta.
+    match /users/{uid}/{rest=**} {
+      allow read, write: if isMember() && request.auth.uid == uid;
+    }
+
+    // Sugestões: cada um envia e vê as suas; o dono vê e responde todas.
+    match /suggestions/{id} {
+      allow read: if isOwner() || (isMember() && resource.data.uid == request.auth.uid);
+      allow create: if isMember()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'nova'
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000;
+      allow update, delete: if isOwner();
+    }
+  }
+}

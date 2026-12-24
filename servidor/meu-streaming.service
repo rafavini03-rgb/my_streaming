@@ -1,0 +1,19 @@
+[Unit]
+Description=Meu Streaming, servidor de vídeos
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=meustreaming
+ExecStart=/opt/meu-streaming/servidor servir
+Restart=always
+RestartSec=10
+StateDirectory=meu-streaming
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

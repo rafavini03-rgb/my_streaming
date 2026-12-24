@@ -16,6 +16,7 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 | Baixar para assistir sem internet, apagado em 30 dias | `lib/core/downloads.dart` |
 | Chromecast, DLNA, navegador da TV | `lib/cast/` |
 | Telas | `lib/ui/` |
+| Servidor para Linux, sem telas | `servidor/` |
 
 ## Gerar os instaladores
 
@@ -36,9 +37,15 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 | `ANDROID_JKS_BASE64` | `android/meu-streaming.jks` em Base64 |
 | `ANDROID_KEY_PROPERTIES` | Todo o texto de `android/key.properties` |
 
+## Servidor para Linux
+
+`servidor/` é um programa à parte, em Dart puro, que usa os arquivos de `lib/core` que não dependem do Flutter (`local_server`, `sync`, `firebase`, `tmdb`, `parser`, `models`, `config`, `drive`). Não importe Flutter neles. Ele registra o computador em `servers/{id}` como o app do Windows faz, então o app não precisa de mudança.
+
+`servidor/empacotar.sh` compila e monta o `.tar.gz` em `servidor/saida`. No Linux de destino: `sudo ./instalar.sh`, que também atualiza. As pastas ficam em `/etc/meu-streaming.conf`, a conta em `/var/lib/meu-streaming`, e o registro em `journalctl -u meu-streaming`.
+
 ## Testes
 
-`flutter test` roda os testes de nomes de arquivo. Os de integração usam o emulador do Firebase e os servidores de mentira de `tool/lab`, com as variáveis `MS_*` de `lib/core/config.dart`; sem elas, são pulados.
+`flutter test` roda os testes de nomes de arquivo. Os de integração usam o emulador do Firebase e os servidores de mentira de `tool/lab`, com as variáveis `MS_*` de `lib/core/config.dart`; sem elas, são pulados. Os do servidor (`test/servidor_test.dart`) precisam também de `MS_SERVIDOR`, com o caminho do programa compilado. Os dois usam o mesmo emulador, então rode com `-j 1`.
 
 ## Login com Google
 

@@ -1,4 +1,4 @@
-name: Windows
+name: Compilar e publicar
 on:
   workflow_dispatch:
   push:
@@ -48,6 +48,7 @@ jobs:
           "Janela: $($p.MainWindowTitle)"
           Stop-Process $p
       - name: Publicar na pagina de versoes
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,3 +58,85 @@ jobs:
           $all = gh release list --json tagName --jq '.[].tagName'
           if ($all -notcontains $v) { gh release create $v --target $env:GITHUB_SHA --title "Meu Streaming $v" --notes "Baixe o zip, extraia e abra MeuStreaming.exe." }
           gh release upload $v MeuStreaming-Windows.zip --clobber
+      - name: Guardar o zip para o Addes Launcher
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path pubspec.yaml -Pattern '^version: ([\d.]+)').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory saida | Out-Null
+          Compress-Archive MeuStreaming "saida\MeuStreaming-Windows-$v.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: saida, retention-days: 3 }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/cache@v4
+        id: flutter
+        with:
+          path: /opt/flutter
+          key: flutter-linux-3.50.4
+      - name: Baixar o Flutter
+        if: steps.flutter.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.4-stable.tar.xz | sudo tar xJ -C /opt
+          sudo chown -R "$USER" /opt/flutter
+      - run: echo /opt/flutter/bin >> "$GITHUB_PATH"
+      - name: Chave de assinatura
+        env:
+          JKS: ${{ secrets.ANDROID_JKS_BASE64 }}
+          PROPS: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          if [ -z "$JKS" ] || [ -z "$PROPS" ]; then
+            echo "::warning::Faltam os segredos da chave: este APK nao sera publicado."
+          else
+            printf %s "$JKS" | base64 -di > android/meu-streaming.jks
+            printf '%s\n' "$PROPS" | tr -d '\r' | sed '/^storeFile=/d' > android/key.properties
+            echo 'storeFile=meu-streaming.jks' >> android/key.properties
+          fi
+      - run: flutter pub get
+      - name: Compilar o APK
+        run: |
+          # O servidor de bibliotecas as vezes recusa por excesso de pedidos.
+          b() { flutter build apk --release --target-platform android-arm,android-arm64; }
+          b || { sleep 60; b; }
+      - name: Conferir a assinatura
+        run: |
+          mkdir saida
+          [ -f android/key.properties ] || exit 0
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          # Certificado dos APKs 1.0.0 e 1.2.1. Com outro, os celulares recusam a atualizacao.
+          certo=491b71bf2b1c9029a592df582e50b4f58d0448943c17615caf58e8fcaf86e6f4
+          assinador=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$assinador" verify --print-certs "$apk" | tee /dev/stderr | grep -qi "$certo" || { echo "::error::A chave nao e a mesma dos APKs anteriores."; exit 1; }
+          v=$(sed -n 's/^version: \([0-9.]*\).*/\1/p' pubspec.yaml)
+          cp "$apk" "saida/MeuStreaming-$v.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: saida, retention-days: 3, if-no-files-found: ignore }
+
+  # Manda a versao nova para as Releases do Addes Launcher.
+  launcher:
+    needs: [build, android]
+    # Um APK com problema nao segura a versao do Windows.
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: saida, merge-multiple: true }
+      - name: Publicar no Addes Launcher
+        env:
+          GH_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+          GH_REPO: rafavini03-rgb/addes-launcher
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::Falta o segredo LAUNCHER_TOKEN: nada foi enviado ao Addes Launcher."; exit 0; fi
+          v=$(sed -n 's/^version: \([0-9.]*\).*/\1/p' pubspec.yaml)
+          t="my-streaming-$v"
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --target main --title "My Streaming $v" --notes "Instale e atualize pelo Addes Launcher."
+          # O que ja foi publicado nao muda. Para lancar de novo, suba a versao no pubspec.yaml.
+          ja=$(gh release view "$t" --json assets --jq '.assets[].name')
+          for f in saida/*; do
+            if grep -qxF "$(basename "$f")" <<<"$ja"; then echo "ja publicado: $f"; else gh release upload "$t" "$f"; fi
+          done

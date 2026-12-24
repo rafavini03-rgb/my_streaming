@@ -22,6 +22,18 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 
 `android/key.properties` e `android/meu-streaming.jks` assinam o app Android. Guarde os dois e não publique: sem eles, uma versão nova não instala por cima da antiga.
 
+## Lançar uma versão
+
+Suba `version` em `pubspec.yaml` (o número depois do `+` também) e envie para `main`. O GitHub compila o zip e o APK e publica os dois nas Releases do [Addes Launcher](https://github.com/rafavini03-rgb/addes-launcher), que atualiza os aparelhos. Sem subir a versão, nada novo é publicado lá.
+
+Segredos usados, em Settings > Secrets and variables > Actions:
+
+| Nome | Conteúdo |
+| --- | --- |
+| `LAUNCHER_TOKEN` | Token do GitHub com permissão "Contents: Read and write" só no `addes-launcher` |
+| `ANDROID_JKS_BASE64` | `android/meu-streaming.jks` em Base64 |
+| `ANDROID_KEY_PROPERTIES` | Todo o texto de `android/key.properties` |
+
 ## Testes
 
 `flutter test` roda os testes de nomes de arquivo. Os de integração usam o emulador do Firebase e os servidores de mentira de `tool/lab`, com as variáveis `MS_*` de `lib/core/config.dart`; sem elas, são pulados.

@@ -1,6 +1,11 @@
 name: Compilar e publicar
 on:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar nas Releases o que ainda falta
+        type: boolean
+        default: false
   push:
     branches: [main]
 permissions:
@@ -115,7 +120,7 @@ jobs:
 
   # O servidor tem versao propria, em servidor/pubspec.yaml, e uma Release so dele.
   servidor:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || inputs.publicar
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,7 +146,7 @@ jobs:
   launcher:
     needs: [build, android]
     # Um APK com problema nao segura a versao do Windows.
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || inputs.publicar) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

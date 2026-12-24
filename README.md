@@ -60,7 +60,7 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 
 O Puppy sem sessão salva esquece tudo ao desligar. Por isso o instalador cria uma camada `ydrv_*.sfs` ao lado do sistema, só com o arquivo que liga o servidor.
 
-**Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão. O pacote vai para a Release `servidor-vVERSÃO`, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
+**Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão marcando "Publicar". O pacote vai para a Release `servidor-vVERSÃO`, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
 
 ## Testes
 

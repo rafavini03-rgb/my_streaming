@@ -152,7 +152,12 @@ class Tmdb {
     t.overview = m['overview'] as String? ?? '';
     if (t.overview.isEmpty) t.overview = (await _get(path, {'language': 'en-US'}))['overview'] as String? ?? '';
     final date = '${m['release_date'] ?? m['first_air_date'] ?? ''}';
+    t.date = date;
     t.year = date.length >= 4 ? int.tryParse(date.substring(0, 4)) : t.year;
+    final saga = m['belongs_to_collection'] as Map?;
+    t.sagaId = (saga?['id'] as num?)?.toInt() ?? 0;
+    t.saga = saga == null ? null : sagaName('${saga['name']}');
+    t.sagaPoster = saga?['poster_path'] as String?;
     t.imdbId = (m['imdb_id'] ?? (m['external_ids'] as Map?)?['imdb_id']) as String?;
     t.poster = m['poster_path'] as String?;
     t.backdrop = m['backdrop_path'] as String?;
@@ -166,6 +171,15 @@ class Tmdb {
     t.rating = double.parse(((m['vote_average'] as num?) ?? 0).toStringAsFixed(1));
     t.runtime = (m['runtime'] as num?)?.toInt() ?? 0;
     t.metaAt = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// "Velozes e Furiosos - Coleção" vira "Velozes e Furiosos".
+  static String sagaName(String s) {
+    final n = s
+        .replaceAll(RegExp(r'[\s\-–:]*[(\[]?(cole[cç][aã]o|collection)[)\]]?\s*$', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'^cole[cç][aã]o\s+(d[aoe]s?\s+)?', caseSensitive: false), '')
+        .trim();
+    return n.isEmpty ? s : n;
   }
 
   Future<Map<int, Episode>> season(int tvId, int season) async {

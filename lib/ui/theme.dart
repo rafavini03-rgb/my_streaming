@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -179,4 +181,32 @@ class FormPage extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// O "G" do Google, nas cores oficiais.
+class GoogleMark extends StatelessWidget {
+  const GoogleMark({super.key});
+  @override
+  Widget build(BuildContext context) => const SizedBox(width: 20, height: 20, child: CustomPaint(painter: _GooglePainter()));
+}
+
+class _GooglePainter extends CustomPainter {
+  const _GooglePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width * .2;
+    final r = Rect.fromLTWH(w / 2, w / 2, size.width - w, size.height - w);
+    void arc(double from, double sweep, int color) => canvas.drawArc(r, from * math.pi / 180, sweep * math.pi / 180, false, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w
+      ..color = Color(color));
+    arc(-150, 108, 0xFFEA4335);
+    arc(150, 60, 0xFFFBBC05);
+    arc(45, 105, 0xFF34A853);
+    arc(0, 45, 0xFF4285F4);
+    canvas.drawRect(Rect.fromLTWH(size.width / 2, size.height / 2 - w / 2, size.width / 2 - w * .05, w), Paint()..color = const Color(0xFF4285F4));
+  }
+
+  @override
+  bool shouldRepaint(CustomPainter old) => false;
 }

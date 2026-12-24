@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Title;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app.dart';
+import '../core/downloads.dart' show DownloadState;
 import '../core/models.dart';
 import '../core/parser.dart' show normalize;
 import 'admin.dart';
@@ -32,6 +33,7 @@ class _ShellState extends State<Shell> {
     ('Séries', Icons.tv_outlined, Icons.tv, BrowseTab(Browse.series, key: ValueKey('s'))),
     ('Infantil', Icons.child_care_outlined, Icons.child_care, BrowseTab(Browse.kids, key: ValueKey('i'))),
     ('Minha lista', Icons.bookmark_border, Icons.bookmark, MyListTab()),
+    ('Baixados', Icons.download_outlined, Icons.download, DownloadsTab()),
     ('Buscar', Icons.search, Icons.search, SearchTab()),
   ];
 
@@ -42,10 +44,12 @@ class _ShellState extends State<Shell> {
     if (app.profile == null) return const Scaffold(); // saindo do perfil
     final w = wide(context);
     // No perfil infantil tudo já é infantil.
-    final tabs = [for (final t in _all) if (t.$1 != 'Infantil' || !app.profile!.kids) t];
+    // No celular a busca fica no topo, para as abas caberem embaixo.
+    final tabs = [for (final t in _all) if ((t.$1 != 'Infantil' || !app.profile!.kids) && (w || t.$1 != 'Buscar')) t];
+    final tab = this.tab < tabs.length ? this.tab : 0;
     return PopScope(
       canPop: tab == 0,
-      onPopInvokedWithResult: (did, _) => did ? null : setState(() => tab = 0),
+      onPopInvokedWithResult: (did, _) => did ? null : setState(() => this.tab = 0),
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: side(context),
@@ -53,12 +57,19 @@ class _ShellState extends State<Shell> {
             const Brand(),
             if (w) ...[
               const SizedBox(width: 24),
-              for (var i = 0; i < tabs.length; i++)
-                TextButton(onPressed: () => setState(() => tab = i), child: Text(tabs[i].$1, style: TextStyle(fontSize: 15, color: tab == i ? Colors.white : muted, fontWeight: tab == i ? FontWeight.w700 : FontWeight.w400))),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (var i = 0; i < tabs.length; i++)
+                      TextButton(onPressed: () => setState(() => this.tab = i), child: Text(tabs[i].$1, style: TextStyle(fontSize: 15, color: tab == i ? Colors.white : muted, fontWeight: tab == i ? FontWeight.w700 : FontWeight.w400))),
+                  ]),
+                ),
+              ),
             ],
           ]),
           actions: [
-            const DownloadsIcon(),
+            if (!w) IconButton(tooltip: 'Buscar', icon: const Icon(Icons.search, color: Colors.white), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Buscar')), body: const SearchTab(focus: true))))),
             const CastButton(),
             Padding(
               padding: EdgeInsets.only(right: side(context) - 8),
@@ -77,12 +88,21 @@ class _ShellState extends State<Shell> {
             NavigationBar(
                 labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 11, overflow: TextOverflow.ellipsis)),
                 selectedIndex: tab,
-                onDestinationSelected: (i) => setState(() => tab = i),
-                destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$1 == 'Minha lista' ? 'Lista' : t.$1, tooltip: t.$1)]),
+                onDestinationSelected: (i) => setState(() => this.tab = i),
+                destinations: [for (final t in tabs) NavigationDestination(icon: t.$1 == 'Baixados' ? const _DownloadsTabIcon() : Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$1 == 'Minha lista' ? 'Lista' : t.$1, tooltip: t.$1)]),
         ]),
       ),
     );
   }
+}
+
+/// Com um ponto enquanto algo baixa.
+class _DownloadsTabIcon extends StatelessWidget {
+  const _DownloadsTabIcon();
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: app.downloads,
+      builder: (_, _) => Badge(isLabelVisible: app.downloads.items.any((d) => d.state == DownloadState.running), smallSize: 8, backgroundColor: accent, child: const Icon(Icons.download_outlined)));
 }
 
 class _Notice extends StatelessWidget {
@@ -244,6 +264,7 @@ class _HomeTabState extends State<HomeTab> {
               RowSection('Continuar assistindo', app.continueWatching, resume: true),
               RowSection('Adicionados recentemente', all),
               RowSection('Minha lista', [for (final t in all) if (app.stateOf(t.id).favorite) t]),
+              SagaRow(app.sagas),
               RowSection('Porque você gostou', app.recommended),
               for (final l in app.lists.values) RowSection(l.name, [for (final id in l.items) if (app.catalog[id] != null && all.contains(app.catalog[id])) app.catalog[id]!]),
               for (final c in cats) RowSection(c, [for (final t in all) if (t.cats.contains(c)) t]),
@@ -460,9 +481,93 @@ class PosterGrid extends StatelessWidget {
       ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(empty, textAlign: TextAlign.center, style: const TextStyle(color: muted, fontSize: 16))))
       : GridView.builder(
           padding: EdgeInsets.fromLTRB(side(context), 8, side(context), 32),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: wide(context) ? 180 : 132, childAspectRatio: 2 / 3, crossAxisSpacing: 10, mainAxisSpacing: 10),
+          gridDelegate: _grid(context),
           itemCount: items.length,
           itemBuilder: (_, i) => Poster(items[i], width: double.infinity));
+}
+
+SliverGridDelegate _grid(BuildContext context) => SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: wide(context) ? 180 : 132, childAspectRatio: 2 / 3, crossAxisSpacing: 10, mainAxisSpacing: 10);
+
+/// Capa da saga, com o nome e quantos filmes o acervo tem.
+class SagaCard extends StatelessWidget {
+  final Saga saga;
+  const SagaCard(this.saga, {super.key});
+  @override
+  Widget build(BuildContext context) => Tappable(
+        label: 'Saga ${saga.name}, ${saga.films.length} filmes',
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SagaPage(saga.id))),
+        child: AspectRatio(
+          aspectRatio: 2 / 3,
+          child: Stack(fit: StackFit.expand, children: [
+            Img(imageUrl(saga.poster, 'w342')),
+            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Color(0x000B0B0F), Color(0xF20B0B0F)]))),
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(saga.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.2)),
+                Text('${saga.films.length} filmes', style: const TextStyle(fontSize: 13, color: Color(0xFFD0D0D8))),
+              ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+class SagaGrid extends StatelessWidget {
+  final List<Saga> items;
+  const SagaGrid(this.items, {super.key});
+  @override
+  Widget build(BuildContext context) => GridView.builder(padding: EdgeInsets.fromLTRB(side(context), 8, side(context), 32), gridDelegate: _grid(context), itemCount: items.length, itemBuilder: (_, i) => SagaCard(items[i]));
+}
+
+class SagaRow extends StatelessWidget {
+  final List<Saga> items;
+  const SagaRow(this.items, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final w = wide(context), cw = w ? 160.0 : 116.0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: EdgeInsets.symmetric(horizontal: side(context)), child: Text('Sagas', style: TextStyle(fontSize: w ? 21 : 18, fontWeight: FontWeight.w600))),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: cw * 1.5 + 8,
+          child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: EdgeInsets.symmetric(horizontal: side(context)),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) => Align(alignment: Alignment.topLeft, child: SizedBox(width: cw, child: SagaCard(items[i])))),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Os filmes de uma saga, na ordem em que saíram.
+class SagaPage extends StatelessWidget {
+  final int id;
+  const SagaPage(this.id, {super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: app,
+        builder: (context, _) {
+          final saga = app.sagas.where((s) => s.id == id).firstOrNull;
+          return Scaffold(
+            appBar: AppBar(title: Text(saga?.name ?? 'Saga')),
+            bottomNavigationBar: const CastBar(),
+            body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(padding: EdgeInsets.fromLTRB(side(context), 0, side(context), 4), child: const Text('Na ordem de lançamento', style: TextStyle(color: muted))),
+              Expanded(child: PosterGrid(saga?.films ?? const [], empty: 'Esta saga saiu do acervo.')),
+            ]),
+          );
+        },
+      );
 }
 
 enum Sort { recent, name, year, rating }
@@ -486,6 +591,7 @@ class BrowseTab extends StatefulWidget {
 
 class _BrowseTabState extends State<BrowseTab> {
   String? filter;
+  static const _sagas = 'Sagas';
   Sort sort = Sort.recent;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -494,7 +600,9 @@ class _BrowseTabState extends State<BrowseTab> {
           final all = [for (final t in app.titles) if (widget.kind.has(t)) t];
           final kids = widget.kind == Browse.kids;
           final cats = {for (final t in all) ...t.cats}.toList()..sort();
-          final options = {if (kids) ...['Filmes', 'Séries'], ...cats, ...genresOf(all)}.where((o) => !kids || o != 'Infantil').toList();
+          final sagas = widget.kind == Browse.series ? const <Saga>[] : Saga.of(all);
+          if (filter == _sagas && sagas.isEmpty) filter = null;
+          final options = {if (sagas.isNotEmpty) _sagas, if (kids) ...['Filmes', 'Séries'], ...cats, ...genresOf(all)}.where((o) => !kids || o != 'Infantil').toList();
           bool passes(Title t) => switch (filter) {
                 null => true,
                 'Filmes' when kids => !t.isSeries,
@@ -517,7 +625,8 @@ class _BrowseTabState extends State<BrowseTab> {
               padding: EdgeInsets.fromLTRB(side(context), 8, side(context) - 8, 0),
               child: Row(children: [
                 Expanded(child: Text(widget.kind.title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700))),
-                PopupMenuButton<Sort>(
+                const SizedBox(height: 44),
+                if (filter != _sagas) PopupMenuButton<Sort>(
                   tooltip: 'Ordenar',
                   initialValue: sort,
                   onSelected: (v) => setState(() => sort = v),
@@ -538,14 +647,15 @@ class _BrowseTabState extends State<BrowseTab> {
                   Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(g ?? 'Todos'), showCheckmark: false, selected: filter == g, onSelected: (_) => setState(() => filter = g))),
               ]),
             ),
-            Expanded(child: PosterGrid(shown, empty: widget.kind.empty)),
+            Expanded(child: filter == _sagas ? SagaGrid(sagas) : PosterGrid(shown, empty: widget.kind.empty)),
           ]);
         },
       );
 }
 
 class SearchTab extends StatefulWidget {
-  const SearchTab({super.key});
+  final bool focus;
+  const SearchTab({super.key, this.focus = false});
   @override
   State<SearchTab> createState() => _SearchTabState();
 }
@@ -566,7 +676,7 @@ class _SearchTabState extends State<SearchTab> {
           return Column(children: [
             Padding(
               padding: EdgeInsets.fromLTRB(side(context), 8, side(context), 12),
-              child: TextField(autofocus: app.isPc, onChanged: (v) => setState(() => q = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Título, ator ou gênero')),
+              child: TextField(autofocus: widget.focus || app.isPc, onChanged: (v) => setState(() => q = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Título, ator ou gênero')),
             ),
             Expanded(child: PosterGrid(hits, empty: 'Nada encontrado para "$q". Você pode pedir este título em Enviar sugestão, no menu do perfil.')),
           ]);
@@ -642,7 +752,6 @@ class MorePage extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(children: [
             ListTile(leading: const Icon(Icons.switch_account_outlined), title: const Text('Trocar de perfil'), onTap: () => leave(app.switchProfile)),
-            item(Icons.download_outlined, 'Downloads', 'Vídeos para assistir sem internet', const DownloadsPage()),
             item(Icons.lightbulb_outline, app.admin ? 'Sugestões recebidas' : 'Enviar sugestão', app.admin ? 'Pedidos de todas as contas' : 'Peça um filme, uma série ou uma melhoria', const SuggestionsPage()),
             if (app.admin) ...[
               const Divider(),

@@ -31,9 +31,10 @@ class _DetailsPageState extends State<DetailsPage> {
           final w = wide(context);
           final cur = season ?? target?.episode?.s ?? t.seasons.firstOrNull;
           final resuming = target?.progress?.started ?? false;
+          final saga = app.sagas.where((s) => s.films.contains(t)).firstOrNull;
           final similar = [
             for (final x in app.titles)
-              if (x.id != t.id && x.genres.any(t.genres.contains)) x
+              if (x.id != t.id && !(saga?.films.contains(x) ?? false) && x.genres.any(t.genres.contains)) x
           ]..sort((a, b) => b.genres.where(t.genres.contains).length.compareTo(a.genres.where(t.genres.contains).length));
           return Scaffold(
             bottomNavigationBar: const CastBar(),
@@ -126,6 +127,7 @@ class _DetailsPageState extends State<DetailsPage> {
                   for (final e in t.episodes)
                     if (e.s == cur) _EpisodeTile(t, e, s.progress[e.key]),
                 ]),
+              if (saga != null) SliverToBoxAdapter(child: RowSection('Saga ${saga.name}', saga.films)),
               if (similar.isNotEmpty) SliverToBoxAdapter(child: RowSection('Parecidos', similar)),
               const SliverToBoxAdapter(child: SizedBox(height: 40)),
             ]),

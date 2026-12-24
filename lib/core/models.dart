@@ -1,4 +1,5 @@
 import 'config.dart';
+import 'parser.dart' show normalize;
 
 /// Um arquivo de vídeo (ou legenda) em uma das origens.
 /// scope: "drive" ou "hd:" seguido do código do computador.
@@ -63,6 +64,9 @@ class Title {
   String name, originalName, overview;
   int? year, tmdbId;
   String? imdbId, poster, backdrop;
+  int? sagaId; // coleção no TMDB; 0 é nenhuma, nulo é ainda não consultada
+  String? saga, sagaPoster;
+  String date; // lançamento, aaaa-mm-dd
   List<String> genres, cast, cats, keys;
   double rating;
   int runtime;
@@ -74,7 +78,7 @@ class Title {
   String at, updateTime;
 
   Title(this.id, this.isSeries,
-      {this.name = '', this.originalName = '', this.overview = '', this.year, this.tmdbId, this.imdbId, this.poster,
+      {this.name = '', this.originalName = '', this.overview = '', this.year, this.tmdbId, this.imdbId, this.poster, this.sagaId, this.saga, this.sagaPoster, this.date = '',
       this.backdrop, this.genres = const [], this.cast = const [], this.cats = const [], this.keys = const [],
       this.rating = 0, this.runtime = 0, this.addedAt = 0, this.metaAt = 0, this.deleted = false,
       this.files = const [], this.episodes = const [], this.at = '', this.updateTime = ''});
@@ -92,6 +96,10 @@ class Title {
       imdbId: m['imdb'] as String?,
       poster: m['poster'] as String?,
       backdrop: m['back'] as String?,
+      sagaId: (m['sg'] as num?)?.toInt(),
+      saga: m['sgn'] as String?,
+      sagaPoster: m['sgp'] as String?,
+      date: m['date'] as String? ?? '',
       genres: _strings(m['genres']),
       cast: _strings(m['cast']),
       cats: _strings(m['cats']),
@@ -110,6 +118,7 @@ class Title {
         'tv': isSeries, 'name': name, 'orig': originalName, 'ov': overview, 'year': year, 'tmdb': tmdbId,
         'imdb': imdbId, 'poster': poster, 'back': backdrop, 'genres': genres, 'cast': cast, 'cats': cats,
         'keys': keys, 'rating': rating, 'rt': runtime, 'added': addedAt, 'meta': metaAt, 'del': deleted,
+        'sg': sagaId, 'sgn': saga, 'sgp': sagaPoster, 'date': date,
         'files': [for (final f in files) f.toMap()],
         'eps': [for (final e in episodes) e.toMap()],
       };
@@ -129,6 +138,28 @@ class Title {
   }
 
   bool get forKids => cats.contains('Infantil') || genres.any((g) => const {'Família', 'Kids', 'Infantil'}.contains(g));
+}
+
+/// Filmes da mesma coleção, na ordem de lançamento.
+class Saga {
+  final int id;
+  final List<Title> films;
+  Saga(this.id, this.films);
+  String get name => films.first.saga!;
+  String? get poster => films.map((t) => t.sagaPoster).nonNulls.firstOrNull ?? films.first.poster;
+
+  /// Agrupa os filmes; um filme sozinho ainda não forma uma saga.
+  static List<Saga> of(Iterable<Title> titles) {
+    final by = <int, List<Title>>{};
+    for (final t in titles) {
+      if (!t.isSeries && (t.sagaId ?? 0) > 0 && t.saga != null) (by[t.sagaId!] ??= []).add(t);
+    }
+    String when(Title t) => t.date.isNotEmpty ? t.date : '${t.year ?? 9999}';
+    return [
+      for (final e in by.entries)
+        if (e.value.length > 1) Saga(e.key, e.value..sort((a, b) => when(a) != when(b) ? when(a).compareTo(when(b)) : a.name.compareTo(b.name)))
+    ]..sort((a, b) => normalize(a.name).compareTo(normalize(b.name)));
+  }
 }
 
 String? imageUrl(String? path, String size) => path == null ? null : '${Endpoints.images}/t/p/$size$path';

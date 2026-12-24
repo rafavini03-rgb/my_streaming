@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app.dart';
 import '../core/config.dart';
@@ -112,6 +113,22 @@ class _LoginPageState extends State<LoginPage> {
     if (await _connected()) await app.login(email.text, pass.text, create: create);
   }
 
+  Future<void> _google() async {
+    try {
+      if (await _connected()) await app.loginWithGoogle((u) => launchUrl(u, mode: LaunchMode.externalApplication));
+    } on FormatException {
+      if (mounted) toast(context, 'Não achei um navegador neste aparelho. Entre com e-mail e senha.');
+    } catch (e) {
+      if (mounted) toast(context, friendly(e));
+    }
+  }
+
+  @override
+  void dispose() {
+    app.googleLogin?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: app, builder: (context, _) => _form(context));
 
@@ -137,7 +154,16 @@ class _LoginPageState extends State<LoginPage> {
         ),
         const SizedBox(height: 16),
         ActionButton(create ? 'Criar conta' : 'Entrar', _submit),
-        const SizedBox(height: 4),
+        const SizedBox(height: 20),
+        const Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('ou', style: TextStyle(color: muted))), Expanded(child: Divider())]),
+        const SizedBox(height: 20),
+        if (app.googleLogin == null)
+          OutlinedButton.icon(onPressed: _google, icon: const GoogleMark(), label: const Text('Entrar com o Google'))
+        else ...[
+          const Text('Continue no navegador que abriu. O app entra sozinho quando você terminar.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+          TextButton(onPressed: app.googleLogin!.cancel, child: const Text('Cancelar')),
+        ],
+        const SizedBox(height: 12),
         TextButton(onPressed: () => setState(() => create = !create), child: Text(create ? 'Já tenho conta' : 'Criar uma conta')),
         if (!create)
           TextButton(

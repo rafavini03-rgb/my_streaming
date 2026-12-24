@@ -3,7 +3,10 @@ import 'package:meu_streaming/core/drive.dart';
 import 'package:meu_streaming/core/models.dart';
 import 'package:meu_streaming/core/sync.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meu_streaming/core/downloads.dart';
 import 'package:meu_streaming/core/parser.dart';
+import 'package:meu_streaming/core/tmdb.dart';
+import 'package:meu_streaming/ui/downloads_ui.dart';
 
 void main() {
   void check(String path, String title, {int? y, int? s, int? e, String? id, String? cat}) {
@@ -52,5 +55,26 @@ void main() {
     final f = AppConfig.parse('const firebaseConfig = {\n  apiKey: "AIzaX_1-2",\n  authDomain: "a.b",\n  projectId: "meu-proj",\n};')!;
     expect([f.projectId, f.apiKey], ['meu-proj', 'AIzaX_1-2']);
     expect(AppConfig.parse('qualquer coisa'), isNull);
+  });
+
+  test('nome da saga sem a palavra coleção', () {
+    for (final n in ['Velozes e Furiosos - Coleção', 'Velozes e Furiosos (Coleção)', 'Coleção Velozes e Furiosos', 'Velozes e Furiosos Collection']) {
+      expect(Tmdb.sagaName(n), 'Velozes e Furiosos');
+    }
+    expect(Tmdb.sagaName('Coleção'), 'Coleção');
+  });
+
+  test('baixados em pastas: filmes, sagas e séries por temporada', () {
+    Title film(String id, String n, [int saga = 0, String date = '']) => Title(id, false, name: n, sagaId: saga, saga: 'Velozes', date: date);
+    final titles = {
+      for (final t in [film('m1', 'Solto'), film('m2', 'Velozes 2', 9, '2003-01-01'), film('m3', 'Velozes 1', 9, '2001-01-01'), film('m4', 'Outra saga', 8), Title('t5', true, name: 'Dark')]) t.id: t
+    };
+    DownloadItem item(String id, String key) => DownloadItem('$id$key', id, key, titles[id]!.name, const FileRef('drive', 'x', 'x.mp4', 1), const {}, received: 10);
+    final f = DownloadFolder.of([item('t5', 's2e1'), item('m2', 'm'), item('t5', 's1e10'), item('m1', 'm'), item('t5', 's1e2'), item('m3', 'm'), item('m4', 'm')], (d) => titles[d.titleId]!);
+    expect([for (final x in f) x.name], ['Filmes', 'Dark', 'Velozes']);
+    expect([for (final d in f[0].items) d.titleId], ['m4', 'm1']);
+    expect(f[1].seasons.map((s, l) => MapEntry(s, [for (final d in l) d.key])), {1: ['s1e2', 's1e10'], 2: ['s2e1']});
+    expect([for (final d in f[2].items) d.titleId], ['m3', 'm2']);
+    expect(f[1].bytes, 30);
   });
 }

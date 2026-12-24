@@ -177,8 +177,8 @@ class CatalogSync {
       if (now - t.metaAt > _day) t.metaAt = now;
     } else {
       t.tmdbId = int.parse(id.substring(1));
-      // Títulos novos, e uma revisão a cada duas semanas.
-      if (t.metaAt == 0 || now - t.metaAt > 14 * _day) {
+      // Títulos novos, os de antes das sagas, e uma revisão a cada duas semanas.
+      if (t.metaAt == 0 || !tv && t.sagaId == null || now - t.metaAt > 14 * _day) {
         try {
           await tmdb.fill(t);
         } catch (_) {

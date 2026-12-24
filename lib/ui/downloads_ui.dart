@@ -83,7 +83,7 @@ class DownloadButton extends StatelessWidget {
             onPressed: tap,
             style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), minimumSize: const Size(72, 60)),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(height: 24, child: Center(child: icon)),
+              SizedBox(height: 24, child: Center(widthFactor: 1, child: icon)),
               const SizedBox(height: 4),
               Text(label, style: TextStyle(fontSize: 12.5, color: d == null ? muted : Colors.white)),
             ]),
@@ -123,58 +123,153 @@ String _status(DownloadItem d) => switch (d.state) {
       DownloadState.waiting => app.offline ? 'Esperando conexão' : d.error ?? 'Na fila',
     };
 
-/// Atalho no topo, só quando há algo baixado ou baixando.
-class DownloadsIcon extends StatelessWidget {
-  const DownloadsIcon({super.key});
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: app.downloads,
-        builder: (context, _) {
-          final all = app.downloads.items;
-          if (all.isEmpty) return const SizedBox.shrink();
-          final busy = all.any((d) => d.state == DownloadState.running);
-          return IconButton(
-              tooltip: 'Downloads',
-              icon: Icon(busy ? Icons.downloading : Icons.download_done, color: Colors.white),
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DownloadsPage())));
-        },
-      );
+/// Um grupo de vídeos baixados: uma série, uma saga ou os filmes soltos.
+class DownloadFolder {
+  final String key, name;
+  final IconData icon;
+  final List<DownloadItem> items;
+  DownloadFolder(this.key, this.name, this.icon, this.items);
+
+  int get bytes => items.fold(0, (a, d) => a + d.received);
+
+  /// Séries por temporada. Vazio quando não é série.
+  Map<int, List<DownloadItem>> get seasons {
+    final out = <int, List<DownloadItem>>{};
+    if (!key.startsWith('t')) return out;
+    for (final d in items) {
+      (out[_ep(d).$1] ??= []).add(d);
+    }
+    return {for (final s in out.keys.toList()..sort((a, b) => (a == 0 ? 9999 : a).compareTo(b == 0 ? 9999 : b))) s: out[s]!};
+  }
+
+  static (int, int) _ep(DownloadItem d) {
+    final m = RegExp(r'^s(\d+)e(\d+)$').firstMatch(d.key);
+    return m == null ? (1, 0) : (int.parse(m[1]!), int.parse(m[2]!));
+  }
+
+  static List<DownloadFolder> of(List<DownloadItem> items, Title Function(DownloadItem) title) {
+    final series = <String, List<DownloadItem>>{};
+    final films = <DownloadItem>[];
+    for (final d in items) {
+      d.key == 'm' ? films.add(d) : (series[d.titleId] ??= []).add(d);
+    }
+    final sagas = Saga.of([for (final d in films) title(d)]);
+    final inSaga = {for (final s in sagas) for (final t in s.films) t.id};
+    final loose = [for (final d in films) if (!inSaga.contains(d.titleId)) d]..sort((a, b) => a.label.compareTo(b.label));
+    final folders = [
+      for (final e in series.entries)
+        DownloadFolder('t${e.key}', title(e.value.first).name, Icons.tv_outlined, e.value..sort((a, b) {
+              final x = _ep(a), y = _ep(b);
+              return x.$1 != y.$1 ? x.$1.compareTo(y.$1) : x.$2.compareTo(y.$2);
+            })),
+      for (final s in sagas) DownloadFolder('g${s.id}', s.name, Icons.movie_filter_outlined, [for (final t in s.films) films.firstWhere((d) => d.titleId == t.id)]),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return [if (loose.isNotEmpty) DownloadFolder('m', 'Filmes', Icons.movie_outlined, loose), ...folders];
+  }
 }
 
-class DownloadsPage extends StatelessWidget {
-  const DownloadsPage({super.key});
+/// Aba Baixados: tudo o que está neste aparelho, em pastas.
+class DownloadsTab extends StatelessWidget {
+  const DownloadsTab({super.key});
+
+  static Title _title(DownloadItem d) {
+    final t = app.catalog[d.titleId];
+    return t == null || t.deleted ? Title.fromMap(d.titleId, d.snapshot) : t;
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Downloads')),
-        body: ListenableBuilder(
-          listenable: app.downloads,
-          builder: (context, _) {
-            final kids = app.profile?.kids ?? false;
-            final all = [for (final d in app.downloads.items) if (!kids || Title.fromMap(d.titleId, d.snapshot).forKids) d];
-            if (all.isEmpty) {
-              return const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('Nada baixado ainda. Abra um filme ou uma série e toque em Baixar.', textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 16))));
-            }
-            final used = all.fold(0, (a, d) => a + d.received);
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
-                  Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('${gb(used)} neste aparelho. Cada vídeo é apagado 30 dias depois de baixado.', style: const TextStyle(color: muted))),
-                  for (final d in all) _tile(context, d),
-                ]),
-              ),
-            );
-          },
-        ),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([app, app.downloads]),
+        builder: (context, _) {
+          final kids = app.profile?.kids ?? false;
+          final all = [for (final d in app.downloads.items) if (!kids || _title(d).forKids) d];
+          if (all.isEmpty) {
+            return const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('Nada baixado ainda. Abra um filme ou uma série e toque em Baixar.', textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 16))));
+          }
+          final folders = DownloadFolder.of(all, _title);
+          final busy = [for (final d in all) if (!d.done) d];
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: ListView(key: const PageStorageKey('baixados'), padding: const EdgeInsets.only(bottom: 32), children: [
+                const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('Baixados', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700))),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('${gb(all.fold(0, (a, d) => a + d.received))} neste aparelho. Cada vídeo é apagado 30 dias depois de baixado.', style: const TextStyle(color: muted))),
+                if (busy.isNotEmpty) ...[
+                  const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('Baixando agora', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+                  for (final d in busy) _DownloadTile(d, d.label),
+                  const Divider(),
+                ],
+                for (final f in folders) _folder(context, f, open: folders.length == 1),
+              ]),
+            ),
+          );
+        },
       );
 
-  Widget _tile(BuildContext context, DownloadItem d) {
+  Widget _folder(BuildContext context, DownloadFolder f, {required bool open}) {
+    final n = f.items.length;
+    final seasons = f.seasons;
+    final what = seasons.isEmpty ? (n == 1 ? '1 filme' : '$n filmes') : _episodes(n);
+    return ExpansionTile(
+      key: PageStorageKey('pasta-${f.key}'),
+      initiallyExpanded: open,
+      controlAffinity: ListTileControlAffinity.leading,
+      shape: const Border(),
+      title: Row(children: [Icon(f.icon, size: 20, color: muted), const SizedBox(width: 10), Expanded(child: Text(f.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)))]),
+      subtitle: Text('$what · ${gb(f.bytes)}', style: const TextStyle(color: muted)),
+      trailing: _erase(context, f.name, f.items),
+      children: seasons.isEmpty
+          ? [for (final d in f.items) _DownloadTile(d, d.label)]
+          : [
+              for (final s in seasons.entries)
+                Padding(
+                  padding: const EdgeInsets.only(left: 16),
+                  child: ExpansionTile(
+                    key: PageStorageKey('pasta-${f.key}-${s.key}'),
+                    initiallyExpanded: seasons.length == 1,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    shape: const Border(),
+                    title: Text(s.key == 0 ? 'Especiais' : 'Temporada ${s.key}'),
+                    subtitle: Text(_episodes(s.value.length), style: const TextStyle(color: muted)),
+                    trailing: _erase(context, '${f.name}, ${s.key == 0 ? 'especiais' : 'temporada ${s.key}'}', s.value),
+                    children: [for (final d in s.value) _DownloadTile(d, _episodeName(d))],
+                  ),
+                ),
+            ],
+    );
+  }
+
+  static String _episodes(int n) => n == 1 ? '1 episódio' : '$n episódios';
+
+  static String _episodeName(DownloadItem d) {
+    final e = _title(d).episode(d.key) ?? Title.fromMap(d.titleId, d.snapshot).episode(d.key);
+    return e == null ? d.label : '${e.e}. ${e.title}';
+  }
+
+  Widget _erase(BuildContext context, String name, List<DownloadItem> items) => IconButton(
+      tooltip: 'Apagar $name deste aparelho',
+      icon: const Icon(Icons.delete_outline, color: muted),
+      onPressed: () async {
+        final n = items.length;
+        if (!await confirm(context, 'Apagar $name?', n == 1 ? '1 vídeo sai deste aparelho. Ele continua no acervo.' : '$n vídeos saem deste aparelho. Eles continuam no acervo.', 'Apagar')) return;
+        for (final d in items.toList()) {
+          await app.downloads.remove(d);
+        }
+      });
+}
+
+class _DownloadTile extends StatelessWidget {
+  final DownloadItem d;
+  final String name;
+  const _DownloadTile(this.d, this.name);
+  @override
+  Widget build(BuildContext context) {
     final t = Title.fromMap(d.titleId, d.snapshot);
-    final still = t.episodes.firstOrNull?.still ?? t.backdrop;
     return ListTile(
       contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-      leading: SizedBox(width: 96, height: 54, child: ClipRRect(borderRadius: BorderRadius.circular(6), child: Img(imageUrl(still, 'w500')))),
-      title: Text(d.label, maxLines: 2, overflow: TextOverflow.ellipsis),
+      leading: SizedBox(width: 96, height: 54, child: ClipRRect(borderRadius: BorderRadius.circular(6), child: Img(imageUrl(t.episodes.firstOrNull?.still ?? t.backdrop, 'w500')))),
+      title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(_status(d), style: const TextStyle(color: muted)),
         if (d.state == DownloadState.running) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: d.fraction, backgroundColor: Colors.white24)),

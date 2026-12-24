@@ -99,6 +99,17 @@ void main() {
     expect(t.values.where((x) => !x.identified).single.name, 'Vídeo da praia');
   }, skip: !on);
 
+  test('sagas: filmes da mesma coleção, na ordem de lançamento, também no catálogo antigo', () async {
+    final s = dono.sagas.single;
+    expect([s.name, [for (final t in s.films) t.name]], ['Linha de Fogo', ['O Último Trem', 'Código Sombra']]);
+    // Título gravado antes desta versão: a saga é buscada na próxima atualização.
+    final old = dono.catalog['m3']!.toMap()..removeWhere((k, _) => const {'sg', 'sgn', 'sgp', 'date'}.contains(k));
+    await dono.db!.set('titles/m3', {...old, 'at': const ServerTime()});
+    await dono.syncLibrary();
+    expect(dono.sagas.single.films.length, 2);
+    expect(dono.catalog['m1']!.sagaId, 0);
+  }, skip: !on);
+
   test('sem mudança, nada é gravado nem consultado de novo', () async {
     await ctl({'clear': true});
     await dono.syncLibrary();
@@ -170,6 +181,44 @@ void main() {
     expect(tv.stateOf('m1').favorite, isFalse);
     expect(tv.titles.every((x) => x.forKids), isTrue);
     await tv.signOut();
+  }, skip: !on);
+
+  test('login com Google: mesma conta, só pela página do app', () async {
+    Future<Map> google(String email) async => jsonDecode((await web.post(
+            Uri.parse('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=fake-key'),
+            headers: {'content-type': 'application/json'},
+            body: jsonEncode({
+              'requestUri': 'http://localhost', 'returnSecureToken': true,
+              'postBody': 'providerId=google.com&id_token=${Uri.encodeComponent(jsonEncode({'sub': email, 'email': email, 'email_verified': true}))}',
+            }))).body) as Map;
+    final cel = await open('ana_google');
+    final m = await google('ana@teste.com');
+    var refused = 0;
+    expect(await cel.loginWithGoogle((u) async {
+      expect(u.host, 'localhost');
+      final local = u.replace(host: '127.0.0.1');
+      final body = jsonEncode({'uid': m['localId'], 'email': 'Ana@teste.com', 'refreshToken': m['refreshToken']});
+      expect((await web.get(local)).body, contains('Continuar com o Google'));
+      refused = (await web.post(local, headers: {'origin': 'http://site.com'}, body: body)).statusCode;
+      expect((await web.get(local.replace(path: '/entrar/outro'))).statusCode, 404);
+      await web.post(local, headers: {'origin': 'http://localhost:${u.port}'}, body: body);
+      return true;
+    }), isTrue);
+    expect([refused, cel.uid, cel.stage, cel.admin], [410, ana.uid, Stage.profiles, false]);
+    expect(cel.profiles.length, 2);
+
+    // Desistir volta para o login, e conta não liberada continua de fora.
+    final outro = await open('outro_google');
+    final wait = outro.loginWithGoogle((_) async => true);
+    outro.googleLogin!.cancel();
+    expect([await wait, outro.stage, outro.googleLogin], [false, Stage.login, null]);
+    final n = await google('novo@teste.com');
+    await outro.loginWithGoogle((u) async {
+      await web.post(u.replace(host: '127.0.0.1'), headers: {'origin': 'http://localhost:${u.port}'},
+          body: jsonEncode({'uid': n['localId'], 'email': n['email'], 'refreshToken': n['refreshToken']}));
+      return true;
+    });
+    expect(outro.stage, Stage.waiting);
   }, skip: !on);
 
   test('sugestões e regras de acesso', () async {

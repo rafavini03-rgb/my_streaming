@@ -14,6 +14,7 @@ import 'config.dart';
 import 'downloads.dart';
 import 'drive.dart';
 import 'firebase.dart';
+import 'google_login.dart';
 import 'local_server.dart';
 import 'models.dart';
 import 'sync.dart';
@@ -142,6 +143,27 @@ class App extends ChangeNotifier {
     final s = auth!.session!;
     await prefs.setStringList('session', [s.uid, s.email, s.refreshToken]);
     await enter();
+  }
+
+  GoogleLogin? googleLogin; // em andamento no navegador
+
+  /// Falso se a pessoa desistiu.
+  Future<bool> loginWithGoogle(Future<bool> Function(Uri) open) async {
+    googleLogin?.cancel();
+    final g = googleLogin = GoogleLogin(config!);
+    notifyListeners();
+    try {
+      final s = await g.run(open);
+      if (s == null || g != googleLogin) return false;
+      await auth!.restore(s.uid, s.email, s.refreshToken);
+      await auth!.refresh();
+      await prefs.setStringList('session', [s.uid, s.email, s.refreshToken]);
+      await enter();
+      return true;
+    } finally {
+      if (g == googleLogin) googleLogin = null;
+      notifyListeners();
+    }
   }
 
   /// Confere e-mail confirmado e liberação, e abre os perfis.
@@ -349,6 +371,8 @@ class App extends ChangeNotifier {
   /// Títulos que o perfil atual pode ver, os mais novos primeiro.
   List<Title> get titles => catalog.values.where((t) => !t.deleted && (!(profile?.kids ?? false) || t.forKids)).toList()
     ..sort((a, b) => b.addedAt != a.addedAt ? b.addedAt.compareTo(a.addedAt) : a.name.compareTo(b.name));
+
+  List<Saga> get sagas => Saga.of(titles);
 
   /// Procura arquivos novos no Drive e no HD deste computador.
   Future<void> syncLibrary() async {

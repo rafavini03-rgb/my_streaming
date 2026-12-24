@@ -8,6 +8,8 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 | Regras de acesso do Firestore | `firebase/firestore.rules` |
 | Nome de arquivo para filme ou episódio | `lib/core/parser.dart` |
 | Capas, sinopses e IMDb | `lib/core/tmdb.dart` |
+| Sagas e aba Baixados | `Saga` em `lib/core/models.dart`, `lib/ui/shell.dart`, `lib/ui/downloads_ui.dart` |
+| Login com Google | `lib/core/google_login.dart`, `tool/google_login/entrar.js` |
 | Identificação manual, só do dono | `lib/ui/identify.dart`, `App.fixTitle` |
 | Catálogo automático | `lib/core/sync.dart` |
 | Vídeos do HD e repasse do Drive para a TV | `lib/core/local_server.dart` |
@@ -37,3 +39,12 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 ## Testes
 
 `flutter test` roda os testes de nomes de arquivo. Os de integração usam o emulador do Firebase e os servidores de mentira de `tool/lab`, com as variáveis `MS_*` de `lib/core/config.dart`; sem elas, são pulados.
+
+## Login com Google
+
+O app abre no navegador uma página servida por ele mesmo em `localhost` (`lib/core/google_login.dart`). A página usa o SDK do Firebase, já embutido em `assets/entrar.js`. Para gerar de novo, a partir de `tool/google_login/entrar.js`:
+
+    npm i firebase@12 esbuild
+    npx esbuild entrar.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=entrar.min.js
+
+e copie o resultado para `assets/entrar.js`. No Firebase, só é preciso ativar o provedor Google.

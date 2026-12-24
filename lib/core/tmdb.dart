@@ -7,6 +7,27 @@ import 'firebase.dart' show ApiException;
 import 'models.dart';
 import 'parser.dart';
 
+/// Um resultado da pesquisa manual.
+class TmdbHit {
+  final bool isSeries;
+  final int tmdbId;
+  final String name, originalName, overview;
+  final int? year;
+  final String? poster;
+  final double popularity;
+  TmdbHit(this.isSeries, Map m)
+      : tmdbId = m['id'] as int,
+        name = '${m['title'] ?? m['name'] ?? ''}',
+        originalName = '${m['original_title'] ?? m['original_name'] ?? ''}',
+        overview = '${m['overview'] ?? ''}',
+        year = int.tryParse('${m['release_date'] ?? m['first_air_date'] ?? ''}'.split('-').first),
+        poster = m['poster_path'] as String?,
+        popularity = (m['popularity'] as num?)?.toDouble() ?? 0;
+
+  /// O mesmo código usado no catálogo.
+  String get id => '${isSeries ? 't' : 'm'}$tmdbId';
+}
+
 /// Capas, descrições, temporadas e o código do IMDb, vindos do TMDB.
 class Tmdb {
   final String key;
@@ -51,6 +72,44 @@ class Tmdb {
     if (mv.isNotEmpty) return (false, mv.first['id'] as int);
     if (tv.isNotEmpty) return (true, tv.first['id'] as int);
     return null;
+  }
+
+  /// Escolha manual gravada: o código do IMDb ou o próprio título ("m603", "t1399").
+  Future<(bool, int)?> resolve(String chosen) async =>
+      isTitleId(chosen) ? (chosen.startsWith('t'), int.parse(chosen.substring(1))) : await findImdb(chosen);
+
+  static bool isTitleId(String s) => RegExp(r'^[mt]\d+$').hasMatch(s);
+
+  /// Pesquisa manual por nome ou pelo link do IMDb, em filmes e séries.
+  Future<List<TmdbHit>> search(String text) async {
+    final imdb = RegExp(r'tt\d{7,9}').stringMatch(text);
+    if (imdb != null) {
+      final m = await _get('find/$imdb', {'external_source': 'imdb_id'});
+      return [
+        for (final r in m['movie_results'] as List) TmdbHit(false, r as Map),
+        for (final r in m['tv_results'] as List) TmdbHit(true, r as Map),
+      ];
+    }
+    Future<List<TmdbHit>> run(String q) async {
+      final (mv, tv) = await (_get('search/movie', {'query': q}), _get('search/tv', {'query': q})).wait;
+      final hits = [
+        for (final r in (mv['results'] as List).take(12)) TmdbHit(false, r as Map),
+        for (final r in (tv['results'] as List).take(12)) TmdbHit(true, r as Map),
+      ];
+      final want = normalize(q);
+      double rank(TmdbHit h) => [h.name, h.originalName].map((n) => similarity(want, normalize(n))).reduce((a, b) => a > b ? a : b);
+      return hits..sort((a, b) {
+          final c = rank(b).compareTo(rank(a));
+          return c != 0 ? c : b.popularity.compareTo(a.popularity);
+        });
+    }
+
+    final q = text.trim();
+    if (q.isEmpty) return [];
+    final hits = await run(q);
+    // "Nome 2019" não acha nada no TMDB; tenta de novo sem o ano.
+    final noYear = q.replaceFirst(RegExp(r'\s+\(?(19|20)\d\d\)?$'), '');
+    return hits.isEmpty && noYear != q ? run(noYear) : hits;
   }
 
   static int? pick(List results, ParsedFile p) {

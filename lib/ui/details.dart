@@ -4,9 +4,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/app.dart';
 import '../core/local_server.dart' show randomToken;
 import '../core/models.dart';
-import 'auth_pages.dart' show ActionButton;
 import 'cast_ui.dart';
 import 'downloads_ui.dart';
+import 'identify.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -43,7 +43,7 @@ class _DetailsPageState extends State<DetailsPage> {
                 expandedHeight: w ? 440 : 260,
                 actions: [
                   const CastButton(),
-                  if (app.admin) IconButton(tooltip: 'Corrigir identificação', icon: const Icon(Icons.edit_outlined), onPressed: () => showDialog(context: context, builder: (_) => _FixDialog(t))),
+                  if (app.admin) IconButton(tooltip: 'Corrigir identificação', icon: const Icon(Icons.edit_outlined), onPressed: () => identify(context, t, replace: true)),
                   const SizedBox(width: 8),
                 ],
                 flexibleSpace: FlexibleSpaceBar(
@@ -65,6 +65,10 @@ class _DetailsPageState extends State<DetailsPage> {
                         const SizedBox(height: 8),
                         TitleFacts(t),
                         const SizedBox(height: 16),
+                        if (app.admin && !t.identified) ...[
+                          OutlinedButton.icon(onPressed: () => identify(context, t, replace: true), icon: const Icon(Icons.manage_search), label: const Text('Não reconhecido. Pesquisar título')),
+                          const SizedBox(height: 12),
+                        ],
                         if (target != null && target.files.isNotEmpty)
                           SizedBox(
                             width: w ? 320 : double.infinity,
@@ -245,33 +249,4 @@ Future<void> editList(BuildContext context, UserList? l, {String? first}) async 
           ));
   if (name == null || name.trim().isEmpty) return;
   await app.saveList(UserList(l?.id ?? randomToken(9), name.trim(), l?.items ?? [?first]));
-}
-
-class _FixDialog extends StatelessWidget {
-  final Title t;
-  _FixDialog(this.t);
-  final c = TextEditingController();
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Corrigir identificação'),
-        content: SizedBox(
-          width: 400,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Arquivo: ${t.allFiles.firstOrNull?.name ?? ''}', style: const TextStyle(color: muted)),
-            const SizedBox(height: 12),
-            TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Link ou código do IMDb', hintText: 'tt1375666')),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-          ActionButton('Corrigir', () async {
-            final id = RegExp(r'tt\d{7,9}').stringMatch(c.text);
-            if (id == null) return toast(context, 'Cole o link do título no IMDb, ou o código que começa com tt.');
-            final nav = Navigator.of(context), messenger = ScaffoldMessenger.of(context);
-            await app.fixTitle(t, id);
-            nav.pop();
-            messenger.showSnackBar(const SnackBar(content: Text('Título corrigido em todas as contas.')));
-          }),
-        ],
-      );
 }

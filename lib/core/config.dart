@@ -25,6 +25,18 @@ class AppConfig {
   final String apiKey;
   const AppConfig(this.projectId, this.apiKey);
 
+  /// Acervo que já vem no app, para ninguém precisar de código no primeiro uso.
+  /// Nulo enquanto os dados não forem preenchidos aqui.
+  static const AppConfig? builtin = null;
+
+  /// Aceita o código de convite ou o trecho `firebaseConfig` inteiro, como o
+  /// Firebase mostra na tela.
+  static AppConfig? parse(String text) {
+    String? field(String n) => RegExp('$n["\']?\\s*:\\s*["\']([^"\']+)["\']').firstMatch(text)?[1];
+    final p = field('projectId'), k = field('apiKey');
+    return p != null && k != null ? AppConfig(p, k) : fromCode(text);
+  }
+
   String toCode() => base64Url.encode(utf8.encode(jsonEncode({'p': projectId, 'k': apiKey}))).replaceAll('=', '');
 
   static AppConfig? fromCode(String code) {

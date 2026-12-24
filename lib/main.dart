@@ -24,7 +24,6 @@ class MeuStreaming extends StatelessWidget {
           listenable: app,
           builder: (_, _) => switch (app.stage) {
             Stage.starting => const Scaffold(body: Center(child: Brand(size: 56))),
-            Stage.setup => const SetupPage(),
             Stage.login => const LoginPage(),
             Stage.verify => const VerifyPage(),
             Stage.waiting => const WaitingPage(),

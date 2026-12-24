@@ -66,7 +66,8 @@ class CatalogSync {
     return groups;
   }
 
-  /// Pastas de primeiro nível com dois ou mais títulos viram catálogos.
+  /// Pastas de primeiro nível com dois ou mais títulos viram catálogos. A
+  /// infantil vale com um só, porque decide o que os perfis infantis veem.
   static Set<String> categories(Iterable<TitleGroup> groups) {
     final count = <String, int>{};
     for (final g in groups) {
@@ -74,7 +75,7 @@ class CatalogSync {
         count[c] = (count[c] ?? 0) + 1;
       }
     }
-    return {for (final e in count.entries) if (e.value > 1) e.key};
+    return {for (final e in count.entries) if (e.value > 1 || e.key == 'Infantil') e.key};
   }
 
   Future<SyncResult> run(String scope, List<ScannedFile> scanned, Map<String, Title> catalog,
@@ -99,13 +100,13 @@ class CatalogSync {
       String id;
       bool tv;
       final retry = known != null && !known.identified && now - known.metaAt > _day;
-      if (known != null && !retry && (forced == null || known.imdbId == forced)) {
+      if (known != null && !retry && (forced == null || known.id == forced || known.imdbId == forced)) {
         id = known.id;
         tv = known.isSeries;
       } else {
         onStatus?.call('Procurando capas: ${g.first.title} ($n de ${groups.length})');
         try {
-          final m = forced != null ? await tmdb.findImdb(forced) : await tmdb.match(g.first);
+          final m = forced != null ? await tmdb.resolve(forced) : await tmdb.match(g.first);
           if (m == null) {
             id = known?.id ?? 'x${sha1.convert(utf8.encode(e.key)).toString().substring(0, 16)}';
             tv = known?.isSeries ?? g.first.isEpisode;

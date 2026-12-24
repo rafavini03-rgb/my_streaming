@@ -128,7 +128,7 @@ class Title {
     return i < 0 || i + 1 >= episodes.length ? null : episodes[i + 1];
   }
 
-  bool get forKids => genres.any((g) => const {'Família', 'Kids', 'Infantil'}.contains(g));
+  bool get forKids => cats.contains('Infantil') || genres.any((g) => const {'Família', 'Kids', 'Infantil'}.contains(g));
 }
 
 String? imageUrl(String? path, String size) => path == null ? null : '${Endpoints.images}/t/p/$size$path';

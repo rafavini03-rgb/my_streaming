@@ -127,9 +127,16 @@ void main() {
     await ctl({'add': [['ROOTFOLDER01', 'Acervo', 'x']]});
   }, skip: !on);
 
-  test('correção pelo código do IMDb', () async {
+  test('identificação manual: pesquisa por nome, por link do IMDb e escolha', () async {
     final t = dono.titles.firstWhere((x) => !x.identified);
-    await dono.fixTitle(t, 'tt0000005');
+    expect(dono.unidentified.single.id, t.id);
+    expect(ana.unidentified, isEmpty);
+    expect((await dono.searchTmdb('https://www.imdb.com/title/tt0000005/')).single.id, 'm5');
+    expect((await dono.searchTmdb('zzzz')), isEmpty);
+    final hit = (await dono.searchTmdb('Night in Recife')).first;
+    expect([hit.id, hit.name, hit.year, hit.isSeries], ['m5', 'Noite em Recife', 2022, false]);
+    expect((await dono.searchTmdb('Farol')).first.id, 't50');
+    expect(await dono.fixTitle(t, hit.id), isTrue);
     expect(dono.titles.any((x) => !x.identified), isFalse);
     expect(dono.catalog['m5']!.files.single.name, 'Vídeo da praia.mp4');
     await dono.syncLibrary();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart' hide Title;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,6 +11,7 @@ import 'auth_pages.dart';
 import 'cast_ui.dart';
 import 'details.dart';
 import 'downloads_ui.dart';
+import 'identify.dart';
 import 'player.dart';
 import 'theme.dart';
 
@@ -23,12 +26,13 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
-  static const tabs = [
-    ('Início', Icons.home_outlined, Icons.home),
-    ('Filmes', Icons.movie_outlined, Icons.movie),
-    ('Séries', Icons.tv_outlined, Icons.tv),
-    ('Minha lista', Icons.bookmark_border, Icons.bookmark),
-    ('Buscar', Icons.search, Icons.search),
+  static const _all = [
+    ('Início', Icons.home_outlined, Icons.home, HomeTab()),
+    ('Filmes', Icons.movie_outlined, Icons.movie, BrowseTab(Browse.movies, key: ValueKey('f'))),
+    ('Séries', Icons.tv_outlined, Icons.tv, BrowseTab(Browse.series, key: ValueKey('s'))),
+    ('Infantil', Icons.child_care_outlined, Icons.child_care, BrowseTab(Browse.kids, key: ValueKey('i'))),
+    ('Minha lista', Icons.bookmark_border, Icons.bookmark, MyListTab()),
+    ('Buscar', Icons.search, Icons.search, SearchTab()),
   ];
 
   @override
@@ -37,13 +41,8 @@ class _ShellState extends State<Shell> {
   Widget _page(BuildContext context, Widget? _) {
     if (app.profile == null) return const Scaffold(); // saindo do perfil
     final w = wide(context);
-    final page = switch (tab) {
-      0 => const HomeTab(),
-      1 => const BrowseTab(series: false, key: ValueKey('f')),
-      2 => const BrowseTab(series: true, key: ValueKey('s')),
-      3 => const MyListTab(),
-      _ => const SearchTab(),
-    };
+    // No perfil infantil tudo já é infantil.
+    final tabs = [for (final t in _all) if (t.$1 != 'Infantil' || !app.profile!.kids) t];
     return PopScope(
       canPop: tab == 0,
       onPopInvokedWithResult: (did, _) => did ? null : setState(() => tab = 0),
@@ -70,15 +69,16 @@ class _ShellState extends State<Shell> {
         body: Column(children: [
           if (app.offline) const _Notice('Sem conexão. Os vídeos baixados continuam funcionando.'),
           if (app.update != null) _UpdateNotice(app.update!),
-          Expanded(child: page),
+          Expanded(child: tabs[tab].$4),
         ]),
         bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
           const CastBar(),
           if (!w)
             NavigationBar(
+                labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 11, overflow: TextOverflow.ellipsis)),
                 selectedIndex: tab,
                 onDestinationSelected: (i) => setState(() => tab = i),
-                destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$1)]),
+                destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$1 == 'Minha lista' ? 'Lista' : t.$1, tooltip: t.$1)]),
         ]),
       ),
     );
@@ -216,7 +216,16 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
-  String? _heroId; // o destaque não troca enquanto a pessoa está na tela
+  /// Os mais novos, alternando filme e série para os dois aparecerem.
+  static List<Title> highlights(List<Title> all) {
+    final art = [for (final t in all) if (t.backdrop != null) t];
+    if (art.isEmpty) return all.take(1).toList();
+    final first = [for (final t in art) if (t.isSeries == art.first.isSeries) t], second = [for (final t in art) if (t.isSeries != art.first.isSeries) t];
+    return [
+      for (var i = 0; i < 8; i++) ...[if (i < first.length) first[i], if (i < second.length) second[i]]
+    ].take(8).toList();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: app,
@@ -224,21 +233,17 @@ class _HomeTabState extends State<HomeTab> {
           final all = app.titles;
           if (all.isEmpty) return const _EmptyLibrary();
           final cats = {for (final t in all) ...t.cats}.toList()..sort();
-          final hero = all.where((t) => t.id == _heroId).firstOrNull ??
-              all.where((t) => t.backdrop != null && app.stateOf(t.id).progress.isEmpty).firstOrNull ??
-              all.where((t) => t.backdrop != null).firstOrNull ??
-              all.first;
-          _heroId = hero.id;
           return RefreshIndicator(
             onRefresh: () async {
               await app.refreshAll();
               if (app.admin) await app.syncLibrary();
             },
             child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-              _Hero(hero),
+              Highlights(highlights(all)),
+              if (app.unidentified.isNotEmpty) const _UnidentifiedNotice(),
               RowSection('Continuar assistindo', app.continueWatching, resume: true),
-              RowSection('Minha lista', [for (final t in all) if (app.stateOf(t.id).favorite) t]),
               RowSection('Adicionados recentemente', all),
+              RowSection('Minha lista', [for (final t in all) if (app.stateOf(t.id).favorite) t]),
               RowSection('Porque você gostou', app.recommended),
               for (final l in app.lists.values) RowSection(l.name, [for (final id in l.items) if (app.catalog[id] != null && all.contains(app.catalog[id])) app.catalog[id]!]),
               for (final c in cats) RowSection(c, [for (final t in all) if (t.cats.contains(c)) t]),
@@ -251,30 +256,149 @@ class _HomeTabState extends State<HomeTab> {
       );
 }
 
+/// Só o dono vê: leva aos títulos que ficaram sem capa.
+class _UnidentifiedNotice extends StatelessWidget {
+  const _UnidentifiedNotice();
+  @override
+  Widget build(BuildContext context) {
+    final n = app.unidentified.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(side(context), 20, side(context), 0),
+      child: Material(
+        color: panelHigh,
+        borderRadius: BorderRadius.circular(6),
+        child: ListTile(
+            leading: const Icon(Icons.manage_search),
+            title: Text(n == 1 ? '1 título não foi reconhecido' : '$n títulos não foram reconhecidos'),
+            subtitle: const Text('Pesquise e escolha o certo', style: TextStyle(color: muted)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UnidentifiedPage()))),
+      ),
+    );
+  }
+}
+
+/// Destaques no topo do Início, que passam sozinhos.
+class Highlights extends StatefulWidget {
+  final List<Title> items;
+  const Highlights(this.items, {super.key});
+  @override
+  State<Highlights> createState() => _HighlightsState();
+}
+
+class _HighlightsState extends State<Highlights> {
+  final _pages = PageController();
+  Timer? _timer;
+  int page = 0;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wait();
+  }
+
+  void _wait() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      // Parado com o player ou os detalhes abertos, e com o controle da TV nos botões.
+      if (!mounted || _focused || widget.items.length < 2 || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (MediaQuery.disableAnimationsOf(context)) return;
+      _go((page + 1) % widget.items.length);
+    });
+  }
+
+  void _go(int i) => _pages.animateToPage(i, duration: const Duration(milliseconds: 450), curve: Curves.easeInOut);
+
+  @override
+  void didUpdateWidget(Highlights old) {
+    super.didUpdateWidget(old);
+    if (page >= widget.items.length) {
+      page = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = wide(context), h = MediaQuery.sizeOf(context).height, n = widget.items.length;
+    Widget arrow(IconData i, String tip, int to) => IconButton(tooltip: tip, icon: Icon(i, size: 36, color: Colors.white), style: IconButton.styleFrom(backgroundColor: Colors.black45), onPressed: () => _go(to % n));
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (v) => _focused = v,
+      child: SizedBox(
+        height: w ? (h * .62).clamp(360, 620) : (h * .5).clamp(320, 480),
+        child: Stack(children: [
+          PageView.builder(
+              controller: _pages,
+              itemCount: n,
+              onPageChanged: (i) {
+                setState(() => page = i);
+                _wait();
+              },
+              itemBuilder: (_, i) => _Hero(widget.items[i])),
+          if (n > 1 && w) ...[
+            Positioned(right: 88, bottom: 24, child: arrow(Icons.chevron_left, 'Destaque anterior', page - 1 + n)),
+            Positioned(right: 32, bottom: 24, child: arrow(Icons.chevron_right, 'Próximo destaque', page + 1)),
+          ],
+          if (n > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (var i = 0; i < n; i++)
+                    AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        width: i == page ? 18 : 6,
+                        height: 6,
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: BoxDecoration(color: i == page ? accent : Colors.white38, borderRadius: BorderRadius.circular(3))),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
 class _Hero extends StatelessWidget {
   final Title t;
   const _Hero(this.t);
   @override
   Widget build(BuildContext context) {
     final w = wide(context);
-    final size = MediaQuery.sizeOf(context);
     final target = app.target(t);
     final fav = app.stateOf(t.id).favorite;
-    return SizedBox(
-      height: w ? (size.height * .62).clamp(360, 620) : (size.height * .5).clamp(320, 480),
+    return GestureDetector(
+      onTap: () => openDetails(context, t),
       child: Stack(fit: StackFit.expand, children: [
         Img(imageUrl(t.backdrop, 'w1280'), alignment: Alignment.topCenter),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x000B0B0F), Color(0x000B0B0F), Color(0x990B0B0F), bg]))),
         if (w) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xCC0B0B0F), Color(0x000B0B0F), Color(0x000B0B0F)]))),
         Positioned(
           left: side(context),
-          right: side(context),
-          bottom: 8,
+          right: side(context) + (w ? 120 : 0),
+          bottom: 20,
           child: Align(
             alignment: Alignment.bottomLeft,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(t.isSeries ? 'Série adicionada recentemente' : 'Filme adicionado recentemente', style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
                 Text(t.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Bebas', fontSize: w ? 68 : 46, height: 1)),
                 const SizedBox(height: 8),
                 TitleFacts(t),
@@ -320,7 +444,7 @@ class _EmptyLibrary extends StatelessWidget {
             const SizedBox(height: 16),
             Text(app.syncing ? app.syncStatus : 'Nenhum vídeo por aqui ainda', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
-            Text(app.profile?.kids ?? false ? 'Títulos dos gêneros Família e Kids aparecem neste perfil.' : app.admin ? 'Escolha as pastas do Drive ou do computador. As capas aparecem sozinhas.' : 'Assim que o acervo tiver vídeos, eles aparecem sozinhos.', textAlign: TextAlign.center, style: const TextStyle(color: muted)),
+            Text(app.profile?.kids ?? false ? 'Aqui aparecem títulos de Família e Kids e os da pasta Infantil.' : app.admin ? 'Escolha as pastas do Drive ou do computador. As capas aparecem sozinhas.' : 'Assim que o acervo tiver vídeos, eles aparecem sozinhos.', textAlign: TextAlign.center, style: const TextStyle(color: muted)),
             if (app.admin && !app.syncing) ...[const SizedBox(height: 20), FilledButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryPage())), child: const Text('Escolher pastas'))],
           ]),
         ),
@@ -343,9 +467,19 @@ class PosterGrid extends StatelessWidget {
 
 enum Sort { recent, name, year, rating }
 
+enum Browse {
+  movies('Filmes', 'Nenhum filme por aqui.'),
+  series('Séries', 'Nenhuma série por aqui.'),
+  kids('Infantil', 'Aqui aparecem títulos de Família e Kids, e tudo o que estiver em uma pasta chamada Infantil.');
+
+  final String title, empty;
+  const Browse(this.title, this.empty);
+  bool has(Title t) => switch (this) { movies => !t.isSeries, series => t.isSeries, kids => t.forKids };
+}
+
 class BrowseTab extends StatefulWidget {
-  final bool series;
-  const BrowseTab({super.key, required this.series});
+  final Browse kind;
+  const BrowseTab(this.kind, {super.key});
   @override
   State<BrowseTab> createState() => _BrowseTabState();
 }
@@ -357,10 +491,17 @@ class _BrowseTabState extends State<BrowseTab> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: app,
         builder: (_, _) {
-          final all = [for (final t in app.titles) if (t.isSeries == widget.series) t];
+          final all = [for (final t in app.titles) if (widget.kind.has(t)) t];
+          final kids = widget.kind == Browse.kids;
           final cats = {for (final t in all) ...t.cats}.toList()..sort();
-          final options = {...cats, ...genresOf(all)}.toList();
-          final shown = [for (final t in all) if (filter == null || t.genres.contains(filter) || t.cats.contains(filter)) t];
+          final options = {if (kids) ...['Filmes', 'Séries'], ...cats, ...genresOf(all)}.where((o) => !kids || o != 'Infantil').toList();
+          bool passes(Title t) => switch (filter) {
+                null => true,
+                'Filmes' when kids => !t.isSeries,
+                'Séries' when kids => t.isSeries,
+                final f => t.genres.contains(f) || t.cats.contains(f),
+              };
+          final shown = [for (final t in all) if (passes(t)) t];
           switch (sort) {
             case Sort.recent:
               break;
@@ -375,7 +516,7 @@ class _BrowseTabState extends State<BrowseTab> {
             Padding(
               padding: EdgeInsets.fromLTRB(side(context), 8, side(context) - 8, 0),
               child: Row(children: [
-                Expanded(child: Text(widget.series ? 'Séries' : 'Filmes', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700))),
+                Expanded(child: Text(widget.kind.title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700))),
                 PopupMenuButton<Sort>(
                   tooltip: 'Ordenar',
                   initialValue: sort,
@@ -397,7 +538,7 @@ class _BrowseTabState extends State<BrowseTab> {
                   Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(g ?? 'Todos'), showCheckmark: false, selected: filter == g, onSelected: (_) => setState(() => filter = g))),
               ]),
             ),
-            Expanded(child: PosterGrid(shown, empty: widget.series ? 'Nenhuma série por aqui.' : 'Nenhum filme por aqui.')),
+            Expanded(child: PosterGrid(shown, empty: widget.kind.empty)),
           ]);
         },
       );
@@ -506,6 +647,7 @@ class MorePage extends StatelessWidget {
             if (app.admin) ...[
               const Divider(),
               item(Icons.folder_open, 'Acervo', 'Pastas do Drive e do computador', const LibraryPage()),
+              item(Icons.manage_search, 'Identificar títulos', 'Pesquisar os que não foram reconhecidos', const UnidentifiedPage()),
               item(Icons.group_outlined, 'Contas', 'Quem pode entrar e código de convite', const MembersPage()),
               item(Icons.system_update_outlined, 'Nova versão do app', 'Avisar todos os aparelhos', const UpdatePage()),
             ],

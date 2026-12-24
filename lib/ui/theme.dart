@@ -162,9 +162,11 @@ String minutes(int m) => m >= 60 ? '${m ~/ 60}h${m % 60 == 0 ? '' : ' ${m % 60}m
 /// Coluna centralizada para formulários.
 class FormPage extends StatelessWidget {
   final List<Widget> children;
-  const FormPage({super.key, required this.children});
+  final bool back;
+  const FormPage({super.key, required this.children, this.back = false});
   @override
   Widget build(BuildContext context) => Scaffold(
+        appBar: back ? AppBar() : null,
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(

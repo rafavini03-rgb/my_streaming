@@ -19,7 +19,7 @@ import 'models.dart';
 import 'sync.dart';
 import 'tmdb.dart';
 
-enum Stage { starting, setup, login, verify, waiting, profiles, home }
+enum Stage { starting, login, verify, waiting, profiles, home }
 
 class Suggestion {
   final String id, email, profile, text, status, date;
@@ -100,8 +100,8 @@ class App extends ChangeNotifier {
       version = (await PackageInfo.fromPlatform()).version;
     } catch (_) {}
     final code = prefs.getString('config');
-    config = code == null ? null : AppConfig.fromCode(code);
-    if (config == null) return _go(Stage.setup);
+    config = code == null ? AppConfig.builtin : AppConfig.fromCode(code);
+    if (config == null) return _go(Stage.login); // a tela de login pede a ligação
     _connect();
     final s = prefs.getStringList('session');
     if (s == null) return _go(Stage.login);
@@ -132,7 +132,9 @@ class App extends ChangeNotifier {
 
   Future<void> forgetConfig() async {
     await prefs.remove('config');
-    _go(Stage.setup);
+    config = AppConfig.builtin;
+    if (config != null) _connect();
+    _go(Stage.login);
   }
 
   Future<void> login(String email, String password, {required bool create}) async {
@@ -405,13 +407,29 @@ class App extends ChangeNotifier {
     status('');
   }
 
-  /// Corrige um título identificado errado, com o código do IMDb.
-  Future<void> fixTitle(Title t, String imdb) async {
-    if (await Tmdb(tmdbKey, client).findImdb(imdb) == null) throw ApiException(404, 'Código não encontrado');
+  /// Títulos que o TMDB não reconheceu. Só o dono resolve.
+  List<Title> get unidentified => admin ? [for (final t in titles) if (!t.identified) t] : const [];
+
+  Future<List<TmdbHit>> searchTmdb(String text) {
+    if (!libraryReady) throw ApiException(0, 'Salve antes a chave do TMDB, em Acervo.');
+    return Tmdb(tmdbKey, client).search(text);
+  }
+
+  /// Troca a identificação de um título pela escolhida: o código do IMDb ou o
+  /// de um resultado da pesquisa. Falso quando os arquivos estão no HD de outro
+  /// computador, que aplica a mudança na próxima busca dele.
+  Future<bool> fixTitle(Title t, String chosen) async {
+    final m = await Tmdb(tmdbKey, client).resolve(chosen);
+    if (m == null) throw ApiException(404, 'Código não encontrado');
     for (final k in t.keys) {
-      await db!.set('overrides/${sha1.convert(utf8.encode(k))}', {'key': k, 'imdb': imdb});
+      await db!.set('overrides/${sha1.convert(utf8.encode(k))}', {'key': k, 'imdb': chosen});
+    }
+    while (syncing) {
+      await Future.delayed(const Duration(milliseconds: 200)); // a busca em curso não viu a escolha
     }
     await syncLibrary();
+    final now = catalog['${m.$1 ? 't' : 'm'}${m.$2}'];
+    return now != null && !now.deleted && t.keys.every(now.keys.contains);
   }
 
   Future<void> saveLibrary({required String tmdb, required String sa, required List<Map<String, String>> drive}) async {

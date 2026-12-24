@@ -41,46 +41,52 @@ class _ActionButtonState extends State<ActionButton> {
   }
 }
 
-class SetupPage extends StatefulWidget {
-  const SetupPage({super.key});
+/// Liga este aparelho ao acervo. Aparece uma vez, a partir da tela de login.
+class ConnectPage extends StatefulWidget {
+  const ConnectPage({super.key});
   @override
-  State<SetupPage> createState() => _SetupPageState();
+  State<ConnectPage> createState() => _ConnectPageState();
 }
 
-class _SetupPageState extends State<SetupPage> {
+class _ConnectPageState extends State<ConnectPage> {
   final code = TextEditingController(), project = TextEditingController(), key = TextEditingController();
   bool owner = false;
 
   Future<void> _save() async {
     final c = owner
-        ? (project.text.trim().isEmpty || key.text.trim().isEmpty ? null : AppConfig(project.text.trim(), key.text.trim()))
-        : AppConfig.fromCode(code.text);
+        ? AppConfig.parse(project.text) ?? (project.text.trim().isEmpty || key.text.trim().isEmpty ? null : AppConfig(project.text.trim(), key.text.trim()))
+        : AppConfig.parse(code.text);
     if (c == null) return toast(context, owner ? 'Preencha os dois campos.' : 'Este código não é válido. Copie de novo, inteiro.');
+    final nav = Navigator.of(context);
     await app.saveConfig(c);
+    nav.pop();
   }
 
   @override
-  Widget build(BuildContext context) => FormPage(children: [
-        const Center(child: Brand(size: 48)),
-        const SizedBox(height: 32),
+  Widget build(BuildContext context) => FormPage(back: true, children: [
+        const Text('Ligar ao acervo', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        const Text('Só é preciso uma vez neste aparelho. Depois, você entra com e-mail e senha.', style: TextStyle(color: muted)),
+        const SizedBox(height: 20),
+        SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [ButtonSegment(value: false, label: Text('Tenho um código')), ButtonSegment(value: true, label: Text('O acervo é meu'))],
+            selected: {owner},
+            onSelectionChanged: (v) => setState(() => owner = v.first)),
+        const SizedBox(height: 20),
         if (!owner) ...[
-          const Text('Cole o código de convite', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          const Text('Quem cuida do acervo envia este código para você.', style: TextStyle(color: muted)),
-          const SizedBox(height: 16),
           TextField(controller: code, decoration: const InputDecoration(labelText: 'Código de convite'), onSubmitted: (_) => _save()),
-        ] else ...[
-          const Text('Conecte o seu Firebase', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          const Text('O guia de configuração mostra onde achar estes dois dados.', style: TextStyle(color: muted)),
-          const SizedBox(height: 16),
-          TextField(controller: project, decoration: const InputDecoration(labelText: 'ID do projeto')),
+          const Text('O dono do acervo copia este código no app dele, no menu do perfil, em Contas.', style: TextStyle(color: muted)),
+        ] else ...[
+          TextField(controller: project, decoration: const InputDecoration(labelText: 'ID do projeto (projectId)')),
           const SizedBox(height: 12),
-          TextField(controller: key, decoration: const InputDecoration(labelText: 'Chave de API da Web')),
+          TextField(controller: key, decoration: const InputDecoration(labelText: 'Chave da Web (apiKey)')),
+          const SizedBox(height: 8),
+          const Text('Os dois aparecem no Firebase, em Configurações do projeto, Seus apps.', style: TextStyle(color: muted)),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         ActionButton('Continuar', _save),
-        TextButton(onPressed: () => setState(() => owner = !owner), child: Text(owner ? 'Tenho um código de convite' : 'O acervo é meu, quero configurar')),
       ]);
 }
 
@@ -94,8 +100,22 @@ class _LoginPageState extends State<LoginPage> {
   final email = TextEditingController(), pass = TextEditingController();
   bool create = false, show = false;
 
+  /// Sem o acervo ligado não há onde entrar; pede isso antes e segue.
+  Future<bool> _connected() async {
+    if (app.config == null) await Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectPage()));
+    return app.config != null;
+  }
+
+  Future<void> _submit() async {
+    if (!email.text.contains('@')) return toast(context, 'Digite seu e-mail.');
+    if (pass.text.length < 6) return toast(context, 'A senha tem pelo menos 6 letras ou números.');
+    if (await _connected()) await app.login(email.text, pass.text, create: create);
+  }
+
   @override
-  Widget build(BuildContext context) => FormPage(children: [
+  Widget build(BuildContext context) => ListenableBuilder(listenable: app, builder: (context, _) => _form(context));
+
+  Widget _form(BuildContext context) => FormPage(children: [
         const Center(child: Brand(size: 48)),
         const SizedBox(height: 32),
         Text(create ? 'Criar conta' : 'Entrar', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600)),
@@ -107,20 +127,23 @@ class _LoginPageState extends State<LoginPage> {
             TextField(
                 controller: pass,
                 obscureText: !show,
-                autofillHints: const [AutofillHints.password],
+                autofillHints: [create ? AutofillHints.newPassword : AutofillHints.password],
+                textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
-                    labelText: 'Senha',
+                    labelText: create ? 'Crie uma senha' : 'Senha',
+                    helperText: create ? 'Pelo menos 6 letras ou números' : null,
                     suffixIcon: IconButton(tooltip: show ? 'Esconder senha' : 'Mostrar senha', icon: Icon(show ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => show = !show)))),
           ]),
         ),
         const SizedBox(height: 16),
-        ActionButton(create ? 'Criar conta' : 'Entrar', () => app.login(email.text, pass.text, create: create)),
+        ActionButton(create ? 'Criar conta' : 'Entrar', _submit),
         const SizedBox(height: 4),
         TextButton(onPressed: () => setState(() => create = !create), child: Text(create ? 'Já tenho conta' : 'Criar uma conta')),
         if (!create)
           TextButton(
               onPressed: () async {
                 if (!email.text.contains('@')) return toast(context, 'Digite seu e-mail acima primeiro.');
+                if (!await _connected()) return;
                 try {
                   await app.auth!.resetPassword(email.text.trim());
                   if (context.mounted) toast(context, 'Enviamos um link para trocar a senha.');
@@ -129,7 +152,12 @@ class _LoginPageState extends State<LoginPage> {
                 }
               },
               child: const Text('Esqueci a senha')),
-        TextButton(onPressed: app.forgetConfig, child: const Text('Usar outro código de convite', style: TextStyle(color: muted))),
+        if (app.config == null) ...[
+          const SizedBox(height: 16),
+          const Text('Primeiro uso neste aparelho? O app vai pedir o código do acervo uma vez.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+          TextButton(onPressed: _connected, child: const Text('Informar o código agora')),
+        ] else if (AppConfig.builtin == null)
+          TextButton(onPressed: app.forgetConfig, child: const Text('Usar outro código de convite', style: TextStyle(color: muted))),
       ]);
 }
 
@@ -272,7 +300,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
               SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Perfil infantil'),
-                  subtitle: const Text('Mostra só títulos dos gêneros Família e Kids'),
+                  subtitle: const Text('Mostra só títulos de Família e Kids e os da pasta Infantil'),
                   value: kids,
                   onChanged: (v) => setState(() => kids = v)),
             ]),

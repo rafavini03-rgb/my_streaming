@@ -1,3 +1,7 @@
+import 'package:meu_streaming/core/config.dart';
+import 'package:meu_streaming/core/drive.dart';
+import 'package:meu_streaming/core/models.dart';
+import 'package:meu_streaming/core/sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_streaming/core/parser.dart';
 
@@ -33,4 +37,20 @@ void main() {
   test('trailer é ignorado', () => expect(parsePath('Filmes/Trailer.mkv'), isNull));
   test('chave ignora acentos', () => expect(parsePath('Família.S01E01.mkv')!.key, parsePath('familia 1x02.mkv')!.key));
   test('idioma da legenda', () => expect(subtitleLang('Filme.pt-BR.srt', 'Filme'), 'pt-br'));
+
+  test('pasta infantil em qualquer nível, mesmo com um só título', () {
+    expect(parsePath('Infantil/Moana (2016).mp4')!.category, 'Infantil');
+    expect(parsePath('Filmes/Crianças/Moana (2016).mp4')!.category, 'Infantil');
+    expect(parsePath('Filmes/Moana (2016).mp4')!.category, isNull);
+    expect(CatalogSync.categories(CatalogSync.group('d', [ScannedFile('1', 'Kids/Moana (2016).mp4', 1)]).values), {'Infantil'});
+    expect((Title('m1', false)..cats = ['Infantil']).forKids, isTrue);
+  });
+
+  test('ligação ao acervo: código de convite ou trecho do Firebase', () {
+    const c = AppConfig('meu-proj', 'AIzaX_1-2');
+    expect(AppConfig.parse(c.toCode())!.projectId, 'meu-proj');
+    final f = AppConfig.parse('const firebaseConfig = {\n  apiKey: "AIzaX_1-2",\n  authDomain: "a.b",\n  projectId: "meu-proj",\n};')!;
+    expect([f.projectId, f.apiKey], ['meu-proj', 'AIzaX_1-2']);
+    expect(AppConfig.parse('qualquer coisa'), isNull);
+  });
 }

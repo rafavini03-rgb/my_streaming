@@ -14,6 +14,9 @@ class ParsedFile {
 const videoExts = {'mkv', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'wmv', 'mpg', 'mpeg', 'flv', 'ogv'};
 const subExts = {'srt', 'vtt', 'ass', 'ssa'};
 
+/// Pastas que marcam o que está dentro como infantil, em qualquer nível.
+const kidsFolders = {'infantil', 'infantis', 'kids', 'criancas', 'desenhos', 'desenhos infantis', 'filmes infantis', 'series infantis'};
+
 const _from = 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿ';
 const _to = 'aaaaaaceeeeiiiinooooouuuuyy';
 
@@ -117,7 +120,10 @@ ParsedFile? parsePath(String path) {
   }
 
   String? titleDir(int i) => i >= 0 && !isGeneric(parts[i]) ? parts[i] : null;
-  final category = parts.length > 1 && !isGeneric(parts.first) ||
+  final kids = parts.where((d) => kidsFolders.contains(normalize(d))).firstOrNull;
+  final category = kids != null
+      ? 'Infantil'
+      : parts.length > 1 && !isGeneric(parts.first) ||
           parts.length == 1 && dirSeason == null && !isGeneric(parts.first)
       ? _spaces(parts.first)
       : null;

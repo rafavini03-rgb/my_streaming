@@ -6,6 +6,7 @@ import '../core/local_server.dart' show randomToken;
 import '../core/models.dart';
 import 'auth_pages.dart' show ActionButton;
 import 'cast_ui.dart';
+import 'downloads_ui.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -84,6 +85,7 @@ class _DetailsPageState extends State<DetailsPage> {
                           _Act(s.like > 0 ? Icons.thumb_up : Icons.thumb_up_outlined, 'Gostei', s.like > 0, () => app.setLike(t.id, s.like > 0 ? 0 : 1)),
                           _Act(s.like < 0 ? Icons.thumb_down : Icons.thumb_down_outlined, 'Não gostei', s.like < 0, () => app.setLike(t.id, s.like < 0 ? 0 : -1)),
                           _Act(Icons.playlist_add, 'Listas', app.lists.values.any((l) => l.items.contains(t.id)), () => _lists(context, t)),
+                          if (!t.isSeries && t.files.isNotEmpty) DownloadButton(t, null, labeled: true),
                           if (target != null && target.files.length > 1)
                             _Act(Icons.high_quality_outlined, 'Versões', false, () async {
                               final f = await pickFile(context, target.files);
@@ -105,7 +107,10 @@ class _DetailsPageState extends State<DetailsPage> {
                                 dropdownMenuEntries: [for (final n in [...t.seasons.where((n) => n > 0), if (t.seasons.contains(0)) 0]) DropdownMenuEntry(value: n, label: n == 0 ? 'Especiais' : 'Temporada $n')])
                           else
                             Text(cur == 0 ? 'Especiais' : 'Temporada $cur', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 8),
+                          TextButton.icon(
+                              onPressed: () => downloadMany(context, t, [for (final e in t.episodes) if (e.s == cur) e]),
+                              icon: const Icon(Icons.download_outlined),
+                              label: const Text('Baixar temporada')),
                         ],
                       ]),
                     ),
@@ -206,6 +211,7 @@ class _EpisodeTile extends StatelessWidget {
               ]),
             ),
           ),
+          DownloadButton(t, e),
         ]),
       ),
     );

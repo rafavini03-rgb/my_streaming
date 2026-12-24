@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,25 +17,49 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "castStart" -> {
-                        askNotifications()
-                        val intent = Intent(this, CastService::class.java)
-                            .putExtra("title", call.argument<String>("title"))
-                            .putExtra("tv", call.argument<String>("tv"))
-                        try {
-                            startForegroundService(intent)
-                        } catch (_: IllegalStateException) {
-                            // Próximo episódio com o app em segundo plano: o serviço já está ativo.
-                        }
+                        start(CastService::class.java, call.argument("title"), "Tocando em ${call.argument<String>("tv") ?: "sua TV"}")
                         result.success(null)
                     }
+                    "downloadStart" -> {
+                        start(DownloadService::class.java, call.argument("title"), "Baixando para assistir sem internet")
+                        result.success(null)
+                    }
+                    "downloadStop" -> {
+                        stop(DownloadService::class.java)
+                        result.success(null)
+                    }
+                    "metered" -> result.success(
+                        getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+                    )
                     "castStop" -> {
-                        stopService(Intent(this, CastService::class.java))
+                        stop(CastService::class.java)
                         result.success(null)
                     }
                     "mirror" -> result.success(openMirroring())
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun start(service: Class<out KeepAliveService>, title: String?, text: String) {
+        askNotifications()
+        val intent = Intent(this, service).putExtra("title", title).putExtra("text", text)
+        try {
+            startForegroundService(intent)
+        } catch (_: IllegalStateException) {
+            // Com o app em segundo plano o Android não deixa abrir um serviço novo;
+            // se ele já estava ativo, continua.
+        }
+    }
+
+    // Pede para o próprio serviço parar. Com stopService, parar logo depois de
+    // iniciar chega antes do startForeground, e o Android derruba o app.
+    private fun stop(service: Class<out KeepAliveService>) {
+        try {
+            startService(Intent(this, service).putExtra("stop", true))
+        } catch (_: IllegalStateException) {
+            // Em segundo plano e sem serviço ativo: não há o que parar.
+        }
     }
 
     private fun askNotifications() {

@@ -15,6 +15,18 @@ class Native {
     if (Platform.isAndroid) await _ch.invokeMethod('castStop');
   }
 
+  static Future<void> downloadStarted(String title) async {
+    if (Platform.isAndroid) await _ch.invokeMethod('downloadStart', {'title': title});
+  }
+
+  static Future<void> downloadStopped() async {
+    if (Platform.isAndroid) await _ch.invokeMethod('downloadStop');
+  }
+
+  /// Verdadeiro nos dados móveis ou em rede com limite de uso.
+  static Future<bool> isMetered() async =>
+      Platform.isAndroid && (await _ch.invokeMethod<bool>('metered') ?? false);
+
   static bool get canMirror => Platform.isAndroid || Platform.isWindows;
 
   /// Abre a tela de espelhamento do próprio sistema.

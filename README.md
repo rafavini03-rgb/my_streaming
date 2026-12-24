@@ -10,6 +10,7 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 | Capas, sinopses e IMDb | `lib/core/tmdb.dart` |
 | Catálogo automático | `lib/core/sync.dart` |
 | Vídeos do HD e repasse do Drive para a TV | `lib/core/local_server.dart` |
+| Baixar para assistir sem internet, apagado em 30 dias | `lib/core/downloads.dart` |
 | Chromecast, DLNA, navegador da TV | `lib/cast/` |
 | Telas | `lib/ui/` |
 

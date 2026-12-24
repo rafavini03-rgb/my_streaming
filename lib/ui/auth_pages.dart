@@ -224,7 +224,9 @@ class _ProfilesPageState extends State<ProfilesPage> {
                 const SizedBox(height: 32),
                 if (app.profiles.isNotEmpty && !app.offline)
                   OutlinedButton(onPressed: () => setState(() => editing = !editing), child: Text(editing ? 'Pronto' : 'Gerenciar perfis')),
-                TextButton(onPressed: app.signOut, child: Text('Sair de ${app.email}', style: const TextStyle(color: muted))),
+                TextButton(onPressed: () async {
+                  if (await confirmLeave(context)) await app.signOut();
+                }, child: Text('Sair de ${app.email}', style: const TextStyle(color: muted))),
               ]),
             ),
           ),
@@ -294,6 +296,10 @@ class _ProfileDialogState extends State<_ProfileDialog> {
         ],
       );
 }
+
+/// Sair apaga os vídeos baixados, então avisa antes quando há algum.
+Future<bool> confirmLeave(BuildContext context) async =>
+    app.downloads.items.isEmpty || await confirm(context, 'Sair da conta?', 'Os vídeos baixados neste aparelho serão apagados.', 'Sair');
 
 Future<bool> confirm(BuildContext context, String title, String text, String action) async =>
     await showDialog<bool>(

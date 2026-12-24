@@ -8,6 +8,7 @@ import 'admin.dart';
 import 'auth_pages.dart';
 import 'cast_ui.dart';
 import 'details.dart';
+import 'downloads_ui.dart';
 import 'player.dart';
 import 'theme.dart';
 
@@ -58,6 +59,7 @@ class _ShellState extends State<Shell> {
             ],
           ]),
           actions: [
+            const DownloadsIcon(),
             const CastButton(),
             Padding(
               padding: EdgeInsets.only(right: side(context) - 8),
@@ -66,7 +68,7 @@ class _ShellState extends State<Shell> {
           ],
         ),
         body: Column(children: [
-          if (app.offline) const _Notice('Sem conexão. Mostrando o que já estava salvo.'),
+          if (app.offline) const _Notice('Sem conexão. Os vídeos baixados continuam funcionando.'),
           if (app.update != null) _UpdateNotice(app.update!),
           Expanded(child: page),
         ]),
@@ -499,6 +501,7 @@ class MorePage extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(children: [
             ListTile(leading: const Icon(Icons.switch_account_outlined), title: const Text('Trocar de perfil'), onTap: () => leave(app.switchProfile)),
+            item(Icons.download_outlined, 'Downloads', 'Vídeos para assistir sem internet', const DownloadsPage()),
             item(Icons.lightbulb_outline, app.admin ? 'Sugestões recebidas' : 'Enviar sugestão', app.admin ? 'Pedidos de todas as contas' : 'Peça um filme, uma série ou uma melhoria', const SuggestionsPage()),
             if (app.admin) ...[
               const Divider(),
@@ -507,7 +510,9 @@ class MorePage extends StatelessWidget {
               item(Icons.system_update_outlined, 'Nova versão do app', 'Avisar todos os aparelhos', const UpdatePage()),
             ],
             const Divider(),
-            ListTile(leading: const Icon(Icons.logout), title: const Text('Sair da conta'), subtitle: Text(app.email, style: const TextStyle(color: muted)), onTap: () => leave(app.signOut)),
+            ListTile(leading: const Icon(Icons.logout), title: const Text('Sair da conta'), subtitle: Text(app.email, style: const TextStyle(color: muted)), onTap: () async {
+              if (await confirmLeave(context) && context.mounted) leave(app.signOut);
+            }),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text('Versão ${app.version}. Capas e informações do TMDB. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.', style: const TextStyle(color: muted, fontSize: 13)),

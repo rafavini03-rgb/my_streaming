@@ -10,6 +10,7 @@ import 'package:meu_streaming/cast/discovery.dart';
 import 'package:meu_streaming/cast/dlna.dart';
 import 'package:meu_streaming/core/app.dart';
 import 'package:meu_streaming/core/config.dart';
+import 'package:meu_streaming/core/downloads.dart';
 import 'package:meu_streaming/core/firebase.dart';
 import 'package:meu_streaming/core/local_server.dart';
 import 'package:meu_streaming/core/models.dart';
@@ -33,6 +34,7 @@ Future<App> open(String name) async {
   final a = App()
     ..prefs = await SharedPreferences.getInstance()
     ..dir = Directory.systemTemp.createTempSync('ms_$name');
+  await a.downloads.open(Directory('${a.dir.path}/downloads'));
   await a.saveConfig(cfg);
   return a;
 }
@@ -194,6 +196,61 @@ void main() {
     final sub = await web.get(Uri.parse(v.subs.single.$1));
     expect(utf8.decode(sub.bodyBytes), 'WEBVTT\n\n1\n00:00:01.000 --> 00:00:30.000\nOlá, esta é a legenda\n');
   }, skip: !on);
+
+  test('downloads: retomada, fila, uso sem internet e prazo de 30 dias', () async {
+    final data = File('${env['MS_LAB']}/media/a.mp4').readAsBytesSync();
+    final d = ana.downloads, t = ana.catalog['m1']!, f = t.files.first;
+    final farol = ana.catalog['t50']!;
+    // O computador do HD está desligado: fica esperando e não segura a fila.
+    await d.add(ana.catalog['m2']!, null, FileRef.fromMap({...f.toMap(), 'k': 'pc:nenhum'}));
+    await until(() => d.items.first.error != null);
+    expect(d.items.first.state, DownloadState.waiting);
+    await d.add(t, null, f);
+    await d.add(farol, farol.episode('s1e1'), farol.episode('s1e1')!.files.first);
+    await until(() => d.find('m1', 'm')!.done && d.find('t50', 's1e1')!.done);
+    final v = await ana.resolve(f);
+    expect(File(v.url).readAsBytesSync(), data);
+    expect(File.fromUri(Uri.parse(v.subs.single.$1)).readAsStringSync(), contains('Olá, esta é a legenda'));
+
+    // Reaberto sem internet: a lista e o vídeo continuam lá.
+    final again = App()..prefs = ana.prefs;
+    await again.downloads.open(d.dir);
+    expect((await again.resolve(f)).url, v.url);
+    expect(again.downloads.target(again.downloads.find('t50', 's1e1')!)!.files.single.id, farol.episode('s1e1')!.files.first.id);
+
+    // Parado no meio: continua do ponto em que estava. O começo trocado prova isso.
+    final e2 = farol.episode('s1e2')!;
+    ana.offline = true;
+    await d.add(farol, e2, e2.files.first);
+    final half = d.find('t50', 's1e2')!;
+    File('${d.dir.path}/${half.id}.mp4.part').writeAsBytesSync(List.filled(1000000, 7));
+    ana.offline = false;
+    await d.work();
+    expect(half.done, isTrue);
+    final got = File(ana.downloads.local(e2.files.first)!.url).readAsBytesSync();
+    expect(got.length, data.length);
+    expect([got[999999], got.sublist(1000000)], [7, data.sublist(1000000)]);
+
+    // Cancelado no meio: não sobra arquivo.
+    final e3 = farol.episode('s1e3')!;
+    await d.add(farol, e3, e3.files.first);
+    final gone = d.find('t50', 's1e3')!;
+    await until(() => gone.received > 0);
+    await d.remove(gone);
+    await d.work();
+    await until(() => !d.dir.listSync().any((x) => x.path.contains(gone.id)));
+    expect(gone.done, isFalse);
+
+    // 29 dias fica; 30 dias apaga o vídeo e a legenda.
+    int ago(int days) => DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    d.find('m1', 'm')!.doneAt = ago(30);
+    half.doneAt = ago(29);
+    await d.cleanup();
+    expect([d.find('m1', 'm'), File(v.url).existsSync(), d.local(f)], [null, false, null]);
+    expect([half.daysLeft, d.local(e2.files.first) != null], [1, true]);
+    await d.clear();
+    expect([for (final x in d.dir.listSync()) x.path.split('/').last], ['downloads.json']);
+  }, skip: !on, timeout: const Timeout(Duration(minutes: 2)));
 
   test('HD do computador: outro aparelho toca, e só o que está nas pastas', () async {
     final hd = Directory('${env['MS_LAB']}/hd')..createSync();

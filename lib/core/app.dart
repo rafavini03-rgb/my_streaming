@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'downloads.dart';
 import 'drive.dart';
 import 'firebase.dart';
 import 'local_server.dart';
@@ -46,6 +47,7 @@ class PlayTarget {
 class App extends ChangeNotifier {
   final http.Client client = http.Client();
   final LocalServer server = LocalServer();
+  late final Downloads downloads = Downloads(this);
   late SharedPreferences prefs;
   late Directory dir;
   Stage stage = Stage.starting;
@@ -91,6 +93,9 @@ class App extends ChangeNotifier {
     final override = Platform.isLinux ? Platform.environment['MS_DATA'] : null;
     dir = override != null ? Directory(override) : await getApplicationSupportDirectory();
     await dir.create(recursive: true);
+    // No Windows fica na pasta local, para não ir junto em perfis de rede.
+    final base = Platform.isWindows ? await getApplicationCacheDirectory() : dir;
+    await downloads.open(Directory(p.join(base.path, 'downloads')));
     try {
       version = (await PackageInfo.fromPlatform()).version;
     } catch (_) {}
@@ -164,6 +169,7 @@ class App extends ChangeNotifier {
       unawaited(_firstLoad());
     }
     _startTimers();
+    unawaited(downloads.work());
     _go(Stage.profiles);
   }
 
@@ -180,6 +186,7 @@ class App extends ChangeNotifier {
   Future<void> signOut() async {
     _poll?.cancel();
     _syncTimer?.cancel();
+    await downloads.clear();
     await server.stop();
     for (final k in ['session', 'profiles', 'admin']) {
       await prefs.remove(k);
@@ -486,7 +493,10 @@ class App extends ChangeNotifier {
 
   /// Transforma um arquivo do catálogo em um endereço que toca.
   /// [forHost]: endereço da TV, quando o vídeo vai para ela.
-  Future<Playable> resolve(FileRef f, {String? forHost}) async {
+  /// Um vídeo já baixado toca direto do aparelho, a não ser com [saved] falso.
+  Future<Playable> resolve(FileRef f, {String? forHost, bool saved = true}) async {
+    final kept = forHost == null && saved ? downloads.local(f) : null;
+    if (kept != null) return kept;
     if (!server.running) await server.start();
     var self = 'http://127.0.0.1:${server.port}';
     if (forHost != null) {

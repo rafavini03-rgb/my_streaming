@@ -112,6 +112,9 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   static FileRef _best(List<FileRef> files) {
+    // O que já está no aparelho não gasta internet.
+    final kept = files.where((f) => app.downloads.local(f) != null).firstOrNull;
+    if (kept != null) return kept;
     int score(FileRef f) => (int.tryParse(f.quality.replaceAll('p', '')) ?? 700) + (f.isDrive ? 0 : 1);
     return files.reduce((a, b) => score(b) > score(a) ? b : a);
   }

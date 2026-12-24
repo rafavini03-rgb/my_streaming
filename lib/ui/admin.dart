@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app.dart';
+import '../core/config.dart';
 import '../core/drive.dart';
 import '../core/firebase.dart' show ApiException;
 import 'auth_pages.dart';
@@ -152,7 +153,8 @@ class _MembersPageState extends State<MembersPage> {
 
   @override
   Widget build(BuildContext context) => _Page('Contas', [
-        _head('Código de convite', 'Envie este código junto com o app. Ele não dá acesso sozinho: só entra quem estiver liberado abaixo.'),
+        if (AppConfig.builtin == null) ...[
+          _head('Código de convite', 'Envie este código junto com o app. Ele não dá acesso sozinho: só entra quem estiver liberado abaixo.'),
         OutlinedButton.icon(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: app.config!.toCode()));
@@ -160,7 +162,8 @@ class _MembersPageState extends State<MembersPage> {
             },
             icon: const Icon(Icons.copy),
             label: const Text('Copiar código')),
-        _head('E-mails liberados'),
+        ],
+        _head('E-mails liberados', 'Envie o app para a pessoa e libere o e-mail dela aqui. Depois, ela cria a conta com esse mesmo e-mail.'),
         TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail da pessoa')),
         const SizedBox(height: 12),
         ActionButton('Liberar', () async {

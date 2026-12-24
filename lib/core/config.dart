@@ -26,8 +26,10 @@ class AppConfig {
   const AppConfig(this.projectId, this.apiKey);
 
   /// Acervo que já vem no app, para ninguém precisar de código no primeiro uso.
-  /// Nulo enquanto os dados não forem preenchidos aqui.
-  static const AppConfig? builtin = null;
+  /// Os testes em Linux usam o emulador, então ali não vale.
+  static final AppConfig? builtin = Platform.isLinux && Platform.environment.containsKey('MS_FIRESTORE')
+      ? null
+      : const AppConfig('my-streaming-62239', 'AIzaSyBkNKNrHnHF6QiCeI__CnSlq9RUCJ6Eaes');
 
   /// Aceita o código de convite ou o trecho `firebaseConfig` inteiro, como o
   /// Firebase mostra na tela.

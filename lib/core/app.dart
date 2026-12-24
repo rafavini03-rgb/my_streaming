@@ -100,7 +100,7 @@ class App extends ChangeNotifier {
       version = (await PackageInfo.fromPlatform()).version;
     } catch (_) {}
     final code = prefs.getString('config');
-    config = code == null ? AppConfig.builtin : AppConfig.fromCode(code);
+    config = AppConfig.builtin ?? (code == null ? null : AppConfig.fromCode(code));
     if (config == null) return _go(Stage.login); // a tela de login pede a ligação
     _connect();
     final s = prefs.getStringList('session');

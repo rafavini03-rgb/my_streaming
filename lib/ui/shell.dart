@@ -648,7 +648,7 @@ class MorePage extends StatelessWidget {
               const Divider(),
               item(Icons.folder_open, 'Acervo', 'Pastas do Drive e do computador', const LibraryPage()),
               item(Icons.manage_search, 'Identificar títulos', 'Pesquisar os que não foram reconhecidos', const UnidentifiedPage()),
-              item(Icons.group_outlined, 'Contas', 'Quem pode entrar e código de convite', const MembersPage()),
+              item(Icons.group_outlined, 'Contas', 'Quem pode entrar no acervo', const MembersPage()),
               item(Icons.system_update_outlined, 'Nova versão do app', 'Avisar todos os aparelhos', const UpdatePage()),
             ],
             const Divider(),

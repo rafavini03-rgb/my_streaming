@@ -1,0 +1,40 @@
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: flutter
+        with:
+          path: C:\flutter
+          key: flutter-3.50.4
+      - name: Baixar o Flutter
+        if: steps.flutter.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o flutter.zip https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.4-stable.zip
+          7z x flutter.zip -oC:\ | Out-Null
+          Remove-Item flutter.zip
+      - shell: pwsh
+        run: echo "C:\flutter\bin" >> $env:GITHUB_PATH
+      - run: flutter test
+      - run: flutter build windows --release
+      # Bibliotecas do Visual C++, para abrir em PCs que não as têm.
+      - name: Juntar bibliotecas do Visual C++
+        shell: pwsh
+        run: |
+          foreach ($d in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:SystemRoot\System32\$d" build\windows\x64\runner\Release\
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeuStreaming-Windows
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error

@@ -27,13 +27,21 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 
 ## Lançar uma versão
 
-Suba `version` em `pubspec.yaml` (o número depois do `+` também) e envie para `main`. O GitHub compila o zip e o APK e publica os dois nas Releases do [Addes Launcher](https://github.com/rafavini03-rgb/addes-launcher), que atualiza os aparelhos. Sem subir a versão, nada novo é publicado lá.
+Suba `version` em `pubspec.yaml` (o número depois do `+` também) e envie para `main`. O GitHub compila e publica nas Releases deste repositório, de onde o Addes Launcher baixa. Sem subir a versão, nada novo é publicado.
+
+| Release | Arquivo | O que é |
+| --- | --- | --- |
+| `vX`, "Meu Streaming vX" | `MeuStreaming-Windows-X.zip` | App para Windows |
+| | `MeuStreaming-X.apk` | App para Android |
+| | `MeuStreaming-Linux-X.tar.gz` | Nome reservado para um app com telas para Linux, que ainda não existe |
+| `servidor-vX`, "Meu Streaming Servidor vX" | `MeuStreaming-Servidor-Linux-X.tar.gz` e `.sha256` | Servidor para Linux, sem telas |
+
+O launcher e o `meu-streaming atualizar` leem as Releases sem token, então só as enxergam com o repositório público.
 
 Segredos usados, em Settings > Secrets and variables > Actions:
 
 | Nome | Conteúdo |
 | --- | --- |
-| `LAUNCHER_TOKEN` | Token do GitHub com permissão "Contents: Read and write" só no `addes-launcher` |
 | `ANDROID_JKS_BASE64` | `android/meu-streaming.jks` em Base64 |
 | `ANDROID_KEY_PROPERTIES` | Todo o texto de `android/key.properties` |
 
@@ -52,7 +60,7 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 
 O Puppy sem sessão salva esquece tudo ao desligar. Por isso o instalador cria uma camada `ydrv_*.sfs` ao lado do sistema, só com o arquivo que liga o servidor.
 
-**Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão. O pacote vai para a Release `my-streaming-servidor-VERSÃO` do Addes Launcher, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
+**Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão. O pacote vai para a Release `servidor-vVERSÃO`, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
 
 ## Testes
 

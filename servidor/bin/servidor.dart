@@ -20,7 +20,7 @@ import '../../lib/core/sync.dart';
 import '../../lib/core/tmdb.dart';
 import 'tela.dart';
 
-const version = '1.1.0';
+const version = '1.1.1';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');

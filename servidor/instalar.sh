@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# O Puppy Linux não tem systemd e guarda os arquivos de outro jeito.
+[ ! -e /etc/rc.d/PUPSTATE ] || exec ./puppy/instalar.sh
+
 erro() { echo "Erro: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || erro "rode com sudo: sudo ./instalar.sh"
 [ "$(uname -m)" = x86_64 ] || erro "este servidor precisa de um processador e um Linux de 64 bits."
@@ -31,6 +34,7 @@ install -d -o meustreaming -g meustreaming -m 700 /var/lib/meu-streaming
 install -d /opt/meu-streaming
 install -m 755 servidor /opt/meu-streaming/servidor.novo
 mv -f /opt/meu-streaming/servidor.novo /opt/meu-streaming/servidor
+install -m 755 atualizar.sh /opt/meu-streaming/atualizar.sh
 install -m 755 meu-streaming /usr/local/bin/meu-streaming
 install -m 644 meu-streaming.service /etc/systemd/system/meu-streaming.service
 if [ ! -e /etc/meu-streaming.conf ]; then

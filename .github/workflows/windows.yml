@@ -117,6 +117,32 @@ jobs:
         with: { name: android, path: saida, retention-days: 3, if-no-files-found: ignore }
 
   # Manda a versao nova para as Releases do Addes Launcher.
+  # O servidor para Linux tem versão própria, em servidor/pubspec.yaml, e uma
+  # Release só dele, para não se misturar com a do app.
+  servidor:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with: { sdk: '3.14.4' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - run: servidor/empacotar.sh
+      - name: Publicar no Addes Launcher
+        env:
+          GH_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+          GH_REPO: rafavini03-rgb/addes-launcher
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::Falta o segredo LAUNCHER_TOKEN: o servidor nao foi publicado."; exit 0; fi
+          cd servidor
+          v=$(sed -n 's/^version: //p' pubspec.yaml)
+          t="my-streaming-servidor-$v"
+          f="MeuStreaming-Servidor-Linux-$v.tar.gz"
+          if gh release view "$t" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "$f"; then echo "ja publicado: $f"; exit 0; fi
+          (cd saida && sha256sum "$f" > "$f.sha256")
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --target main --latest=false --title "My Streaming Servidor $v" --notes "Servidor de videos para Linux de 64 bits: BookwormPup64, Debian e Ubuntu. Extraia e rode instalar.sh como administrador."
+          gh release upload "$t" "saida/$f.sha256" "saida/$f"
+
   launcher:
     needs: [build, android]
     # Um APK com problema nao segura a versao do Windows.

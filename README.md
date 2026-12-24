@@ -41,7 +41,18 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 
 `servidor/` é um programa à parte, em Dart puro, que usa os arquivos de `lib/core` que não dependem do Flutter (`local_server`, `sync`, `firebase`, `tmdb`, `parser`, `models`, `config`, `drive`). Não importe Flutter neles. Ele registra o computador em `servers/{id}` como o app do Windows faz, então o app não precisa de mudança.
 
-`servidor/empacotar.sh` compila e monta o `.tar.gz` em `servidor/saida`. No Linux de destino: `sudo ./instalar.sh`, que também atualiza. As pastas ficam em `/etc/meu-streaming.conf`, a conta em `/var/lib/meu-streaming`, e o registro em `journalctl -u meu-streaming`.
+`servidor/empacotar.sh` compila e monta o `.tar.gz` em `servidor/saida`. No Linux de destino, `./instalar.sh` como administrador instala e também atualiza.
+
+| | Debian e Ubuntu | BookwormPup64 |
+| --- | --- | --- |
+| Instalador | `servidor/instalar.sh` | `servidor/puppy/instalar.sh`, chamado pelo primeiro |
+| Quem mantém ligado | systemd | `servidor/puppy/iniciar.sh`, chamado por `/etc/init.d/zz-meu-streaming` |
+| Tudo fica em | `/opt`, `/etc/meu-streaming.conf`, `/var/lib/meu-streaming` | `/mnt/home/meu-streaming` e `/mnt/home/Filmes` |
+| Controle pelo PC | o SSH do sistema | SSH (dropbear) e a tela no navegador, porta 8788 (`bin/tela.dart`, Xvnc e noVNC) |
+
+O Puppy sem sessão salva esquece tudo ao desligar. Por isso o instalador cria uma camada `ydrv_*.sfs` ao lado do sistema, só com o arquivo que liga o servidor.
+
+**Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão. O pacote vai para a Release `my-streaming-servidor-VERSÃO` do Addes Launcher, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
 
 ## Testes
 

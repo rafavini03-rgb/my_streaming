@@ -18,8 +18,9 @@ import '../../lib/core/models.dart';
 import '../../lib/core/parser.dart' show videoExts;
 import '../../lib/core/sync.dart';
 import '../../lib/core/tmdb.dart';
+import 'tela.dart';
 
-const version = '1.0.0';
+const version = '1.1.0';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');
@@ -36,11 +37,18 @@ Future<void> main(List<String> args) async {
       exit(await sair());
     case 'status' || null:
       exit(await status());
+    case 'tela': // PASTA_DAS_PÁGINAS SOQUETE
+      await Tela(Directory(args[1]), args[2], () => _read('tela.json')).start(8788);
+    case 'senha-tela':
+      _write('tela.json', newPassword(stdin.readLineSync(encoding: utf8)!));
+    case 'versao':
+      stdout.writeln(version);
     default:
       stdout.writeln('Meu Streaming, servidor $version\n\n'
           '  meu-streaming status   mostra se está tudo funcionando\n'
           '  meu-streaming entrar   entra com a conta de dono\n'
-          '  meu-streaming sair     tira do acervo os filmes deste computador e sai da conta');
+          '  meu-streaming sair     tira do acervo os filmes deste computador e sai da conta\n'
+          '  meu-streaming atualizar, reiniciar ou desligar');
       exit(args.first == 'ajuda' ? 0 : 2);
   }
 }
@@ -157,7 +165,7 @@ Future<int> status() async {
   final urls = [for (final u in s['urls'] as List? ?? const []) '$u'];
   final away = urls.where(isTailscale).toList();
   stdout.writeln('Meu Streaming, servidor $version');
-  stdout.writeln('Serviço:       ${alive ? 'ligado' : 'parado (veja com: journalctl -u meu-streaming -n 30)'}');
+  stdout.writeln('Serviço:       ${alive ? 'ligado' : 'parado (veja com: ${_env['MS_LOG'] == null ? 'journalctl -u meu-streaming -n 30' : 'tail ${_env['MS_LOG']}'})'}');
   stdout.writeln('Conta:         ${account['refreshToken'] == null ? 'falta entrar, com: meu-streaming entrar' : account['email']}');
   stdout.writeln('Em casa:       ${urls.where((u) => !isTailscale(u)).firstOrNull ?? 'sem rede'}');
   stdout.writeln('Fora de casa:  ${away.firstOrNull ?? 'Tailscale desligado'}');

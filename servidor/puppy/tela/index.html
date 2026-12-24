@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Notebook</title>
+<style>
+html, body { margin: 0; height: 100%; background: #0b0b0f; color: #fff; font: 17px/1.5 system-ui, sans-serif; overflow: hidden }
+#tela { position: absolute; inset: 0 }
+#aviso { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: #0b0b0f }
+#aviso[hidden] { display: none }
+</style>
+<div id="tela"></div>
+<div id="aviso" role="status">Abrindo a tela do notebook</div>
+<script type="module">
+import RFB from './core/rfb.js';
+const aviso = document.getElementById('aviso');
+function abrir() {
+  const tela = document.getElementById('tela');
+  tela.replaceChildren();
+  const rfb = new RFB(tela, `ws://${location.host}/ws`);
+  rfb.scaleViewport = true;
+  rfb.resizeSession = true; // a tela do notebook acompanha o tamanho da janela
+  rfb.addEventListener('connect', () => { aviso.hidden = true; rfb.focus(); });
+  rfb.addEventListener('disconnect', () => {
+    aviso.textContent = 'Sem conexão com o notebook. Tentando de novo.';
+    aviso.hidden = false;
+    setTimeout(abrir, 3000);
+  });
+}
+abrir();
+</script>
+</html>

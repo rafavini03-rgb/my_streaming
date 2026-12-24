@@ -1,0 +1,17 @@
+#!/bin/sh
+# Fica no Puppy como /etc/init.d/zz-meu-streaming (zz: depois do firewall).
+# Sem sessão salva, o Puppy copia tudo para a memória e solta o disco. Aqui ele
+# é montado de novo, no lugar em que os outros modos do Puppy já o deixam.
+. /etc/rc.d/PUPSTATE
+if [ ! -d /mnt/home/ ]; then
+  [ -n "$PDEV1" ] || exit 1
+  d=/mnt/$PDEV1
+  mkdir -p "$d"
+  mountpoint -q "$d" || case $DEV1FS in
+    ntfs*) ntfs-3g "/dev/$PDEV1" "$d" ;;
+    *) busybox mount -t "$DEV1FS" "/dev/$PDEV1" "$d" ;;
+  esac || exit 1
+  ln -sfn "$d" /mnt/home
+fi
+[ "$1" != montar ] || exit 0
+[ ! -x /mnt/home/meu-streaming/iniciar.sh ] || exec /mnt/home/meu-streaming/iniciar.sh "$1"

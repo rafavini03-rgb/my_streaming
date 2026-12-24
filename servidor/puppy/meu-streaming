@@ -1,0 +1,49 @@
+#!/bin/sh
+# Comando do servidor no Puppy.
+base=/mnt/home/meu-streaming
+run=/run/meu-streaming
+cd /
+
+fora() {
+  t=$base/tailscale
+  if [ ! -x "$t/tailscaled" ]; then
+    echo "Baixando o Tailscale"
+    site=https://pkgs.tailscale.com/stable
+    arq=$(curl -fsSL "$site/" | grep -o 'tailscale_[0-9.]*_amd64\.tgz' | head -1)
+    [ -n "$arq" ] || { echo "Não consegui abrir o site do Tailscale. Confira a internet."; return 1; }
+    rm -rf "$t.novo"
+    mkdir -p "$t.novo"
+    curl -fL# "$site/$arq" -o "$t.novo/$arq" || return 1
+    soma=$(curl -fsSL "$site/$arq.sha256") || return 1
+    echo "$soma  $t.novo/$arq" | sha256sum -c - >/dev/null 2>&1 || { echo "O arquivo veio com defeito. Rode de novo."; return 1; }
+    tar -xzf "$t.novo/$arq" -C "$t.novo" --strip-components=1 || return 1
+    rm -f "$t.novo/$arq"
+    rm -rf "$t"
+    mv "$t.novo" "$t"
+    sync
+  fi
+  printf 'Ligando o Tailscale'
+  n=0
+  until [ -S "$run/tailscaled.sock" ]; do
+    n=$((n + 1))
+    [ $n -lt 40 ] || { echo; echo "O Tailscale não ligou. Veja $run/tailscaled.log"; return 1; }
+    printf .
+    sleep 1
+  done
+  echo
+  echo "Aponte a câmera do celular para o código, ou abra o link, e entre na sua conta."
+  "$t/tailscale" --socket="$run/tailscaled.sock" up --qr --accept-dns=false || return 1
+  echo "Pronto. O endereço fora de casa é $("$t/tailscale" --socket="$run/tailscaled.sock" ip -4)."
+}
+
+case $1 in
+  fora) fora; exit $? ;;
+  atualizar) exec "$base/atualizar.sh" "$("$base/servidor" versao)" ;;
+  desligar) echo "Desligando."; exec poweroff ;;
+  reiniciar) echo "Reiniciando. Espere uns 2 minutos."; exec reboot ;;
+  sair) "$base/iniciar.sh" pausar ;;
+esac
+runuser -u filmes -- env MS_DATA="$base/dados" MS_CONF="$base/pastas.conf" MS_LOG="$run/servidor.log" "$base/servidor" "$@"
+r=$?
+[ "$1" != sair ] || "$base/iniciar.sh" continuar
+exit $r

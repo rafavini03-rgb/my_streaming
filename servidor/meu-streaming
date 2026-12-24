@@ -1,0 +1,14 @@
+#!/bin/sh
+# Roda o servidor com o usuário dele, que é quem pode ler a conta.
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+cd /
+case $1 in
+  atualizar) exec /opt/meu-streaming/atualizar.sh "$(/opt/meu-streaming/servidor versao)" ;;
+  desligar) exec systemctl poweroff ;;
+  reiniciar) exec systemctl reboot ;;
+esac
+[ "$1" != sair ] || systemctl stop meu-streaming
+runuser -u meustreaming -- /opt/meu-streaming/servidor "$@"
+r=$?
+[ "$1" != sair ] || systemctl start meu-streaming
+exit $r

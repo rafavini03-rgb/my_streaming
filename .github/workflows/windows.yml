@@ -1,6 +1,11 @@
 name: Compilar e publicar
 on:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar nas Releases o que ainda falta
+        type: boolean
+        default: false
   push:
     branches: [main]
 permissions:
@@ -47,18 +52,7 @@ jobs:
           if ($p.HasExited) { throw "O app fechou sozinho, codigo $($p.ExitCode)" }
           "Janela: $($p.MainWindowTitle)"
           Stop-Process $p
-      - name: Publicar na pagina de versoes
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $v = "v" + ((Select-String -Path pubspec.yaml -Pattern '^version: ([\d.]+)').Matches[0].Groups[1].Value)
-          Compress-Archive MeuStreaming MeuStreaming-Windows.zip
-          $all = gh release list --json tagName --jq '.[].tagName'
-          if ($all -notcontains $v) { gh release create $v --target $env:GITHUB_SHA --title "Meu Streaming $v" --notes "Baixe o zip, extraia e abra MeuStreaming.exe." }
-          gh release upload $v MeuStreaming-Windows.zip --clobber
-      - name: Guardar o zip para o Addes Launcher
+      - name: Guardar o zip para a Release
         shell: pwsh
         run: |
           $v = (Select-String -Path pubspec.yaml -Pattern '^version: ([\d.]+)').Matches[0].Groups[1].Value
@@ -116,27 +110,59 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: android, path: saida, retention-days: 3, if-no-files-found: ignore }
 
-  # Manda a versao nova para as Releases do Addes Launcher.
+  # Tudo fica nas Releases deste repositorio, de onde o Addes Launcher baixa.
+  # O nome do arquivo diz o que ele e:
+  #   MeuStreaming-Windows-X.zip          app para Windows
+  #   MeuStreaming-X.apk                  app para Android
+  #   MeuStreaming-Linux-X.tar.gz         reservado para um app com telas para Linux
+  #   MeuStreaming-Servidor-Linux-X.tar.gz  servidor, sem telas
+  # O que ja foi publicado nao muda. Para lancar de novo, suba a versao.
+
+  # O servidor tem versao propria, em servidor/pubspec.yaml, e uma Release so dele.
+  servidor:
+    if: github.event_name == 'push' || inputs.publicar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with: { sdk: '3.14.4' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - run: servidor/empacotar.sh
+      - name: Publicar o servidor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd servidor
+          v=$(sed -n 's/^version: //p' pubspec.yaml)
+          t="servidor-v$v"
+          f="MeuStreaming-Servidor-Linux-$v.tar.gz"
+          if gh release view "$t" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "$f"; then echo "ja publicado: $f"; exit 0; fi
+          (cd saida && sha256sum "$f" > "$f.sha256")
+          # --latest=false: a versao em destaque na pagina continua sendo a do app.
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --target "$GITHUB_SHA" --latest=false --title "Meu Streaming Servidor v$v" --notes "Servidor de videos para Linux de 64 bits: BookwormPup64, Debian e Ubuntu. Extraia e rode instalar.sh como administrador."
+          gh release upload "$t" "saida/$f.sha256" "saida/$f" --clobber
+
   launcher:
     needs: [build, android]
     # Um APK com problema nao segura a versao do Windows.
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || inputs.publicar) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: saida, merge-multiple: true }
-      - name: Publicar no Addes Launcher
+      - name: Publicar o app
         env:
-          GH_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
-          GH_REPO: rafavini03-rgb/addes-launcher
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::warning::Falta o segredo LAUNCHER_TOKEN: nada foi enviado ao Addes Launcher."; exit 0; fi
           v=$(sed -n 's/^version: \([0-9.]*\).*/\1/p' pubspec.yaml)
-          t="my-streaming-$v"
-          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --target main --title "My Streaming $v" --notes "Instale e atualize pelo Addes Launcher."
-          # O que ja foi publicado nao muda. Para lancar de novo, suba a versao no pubspec.yaml.
+          t="v$v"
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --target "$GITHUB_SHA" --title "Meu Streaming $t" --notes "Windows: baixe o zip, extraia e abra MeuStreaming.exe. Android: baixe o APK e instale por cima do anterior."
           ja=$(gh release view "$t" --json assets --jq '.assets[].name')
-          for f in saida/*; do
-            if grep -qxF "$(basename "$f")" <<<"$ja"; then echo "ja publicado: $f"; else gh release upload "$t" "$f"; fi
+          for f in "saida/MeuStreaming-Windows-$v.zip" "saida/MeuStreaming-$v.apk"; do
+            if grep -qxF "$(basename "$f")" <<<"$ja"; then echo "ja publicado: $f"
+            elif [ -f "$f" ]; then gh release upload "$t" "$f"
+            else echo "::warning::Falta $(basename "$f") nesta Release."; fi
           done

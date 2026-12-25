@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'core/app.dart';
 import 'ui/auth_pages.dart';
 import 'ui/shell.dart';
+import 'ui/side_scroll.dart';
 import 'ui/theme.dart';
 
 void main() {
@@ -20,6 +21,7 @@ class MeuStreaming extends StatelessWidget {
         title: 'Meu Streaming',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
+        scrollBehavior: const DragScroll(),
         home: ListenableBuilder(
           listenable: app,
           builder: (_, _) => switch (app.stage) {

@@ -15,6 +15,7 @@ import 'downloads_ui.dart';
 import 'identify.dart';
 import 'player.dart';
 import 'show_art.dart';
+import 'side_scroll.dart';
 import 'theme.dart';
 
 bool wide(BuildContext c) => MediaQuery.sizeOf(c).width >= 800;
@@ -208,13 +209,14 @@ class RowSection extends StatelessWidget {
         const SizedBox(height: 10),
         SizedBox(
           height: resume ? cw * 9 / 16 + 52 : cw * 1.5 + 8,
-          child: ListView.separated(
+          child: SideScroll(arrows: app.isPc, builder: (c) => ListView.separated(
+              controller: c,
               scrollDirection: Axis.horizontal,
               clipBehavior: Clip.none,
               padding: EdgeInsets.symmetric(horizontal: side(context)),
               itemCount: items.length > 30 ? 30 : items.length,
               separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => Align(alignment: Alignment.topLeft, child: resume ? _ContinueCard(items[i], cw) : Poster(items[i], width: cw))),
+              itemBuilder: (_, i) => Align(alignment: Alignment.topLeft, child: resume ? _ContinueCard(items[i], cw) : Poster(items[i], width: cw)))),
         ),
       ]),
     );
@@ -540,13 +542,14 @@ class SagaRow extends StatelessWidget {
         const SizedBox(height: 10),
         SizedBox(
           height: cw * 1.5 + 8,
-          child: ListView.separated(
+          child: SideScroll(arrows: app.isPc, builder: (c) => ListView.separated(
+              controller: c,
               scrollDirection: Axis.horizontal,
               clipBehavior: Clip.none,
               padding: EdgeInsets.symmetric(horizontal: side(context)),
               itemCount: items.length,
               separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => Align(alignment: Alignment.topLeft, child: SizedBox(width: cw, child: SagaCard(items[i])))),
+              itemBuilder: (_, i) => Align(alignment: Alignment.topLeft, child: SizedBox(width: cw, child: SagaCard(items[i]))))),
         ),
       ]),
     );
@@ -647,10 +650,10 @@ class _BrowseTabState extends State<BrowseTab> {
             ),
             SizedBox(
               height: 52,
-              child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: side(context)), children: [
+              child: SideScroll(arrows: app.isPc, small: true, builder: (c) => ListView(controller: c, scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: side(context)), children: [
                 for (final g in [null, ...options])
                   Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(g ?? 'Todos'), showCheckmark: false, selected: filter == g, onSelected: (_) => setState(() => filter = g))),
-              ]),
+              ])),
             ),
             Expanded(child: filter == _sagas ? SagaGrid(sagas) : PosterGrid(shown, empty: widget.kind.empty)),
           ]);
@@ -727,11 +730,11 @@ class _MyListTabState extends State<MyListTab> {
             ),
             SizedBox(
               height: 52,
-              child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: side(context)), children: [
+              child: SideScroll(arrows: app.isPc, small: true, builder: (c) => ListView(controller: c, scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: side(context)), children: [
                 for (final (id, name) in [(null, 'Minha lista'), ('like', 'Gostei'), for (final x in app.lists.values) (x.id, x.name)])
                   Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(name), showCheckmark: false, selected: l == null && list != 'like' ? id == null : list == id, onSelected: (_) => setState(() => list = id))),
                 ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('Nova lista'), onPressed: () => editList(context, null)),
-              ]),
+              ])),
             ),
             Expanded(child: PosterGrid(items, empty: 'Nada aqui ainda. Abra um título e toque em ${l != null ? 'Listas' : list == 'like' ? 'Gostei' : 'Minha lista'}.')),
           ]);

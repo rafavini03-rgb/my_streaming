@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'drive.dart' show ScannedFile;
 import 'firebase.dart';
 import 'models.dart';
+import 'music.dart';
 import 'parser.dart';
 import 'tmdb.dart';
 import 'versions.dart';
@@ -42,6 +43,9 @@ class CatalogSync {
   CatalogSync(this.db, this.tmdb, {this.onStatus, this.probe});
 
   static final _unreadable = <String>{}; // não tenta de novo até reiniciar
+
+  late final _music = MusicCatalog(tmdb.client);
+  static final _artTried = <String, int>{}; // shows sem artista conhecido; tenta de novo no dia seguinte
 
   static const _day = 86400000;
 
@@ -111,7 +115,7 @@ class CatalogSync {
       final known = knownId == null ? same : catalog[knownId];
       String id;
       bool tv;
-      final retry = known != null && !known.identified && now - known.metaAt > _day;
+      final retry = known != null && !known.identified && known.poster == null && now - known.metaAt > _day;
       if (known != null && !retry && (forced == null || known.id == forced || known.imdbId == forced)) {
         id = known.id;
         tv = known.isSeries;
@@ -155,7 +159,7 @@ class CatalogSync {
       final c = Title.fromMap(t.id, t.toMap(), updateTime: t.updateTime);
       _strip(c, scope);
       try {
-        await _save(c, catalog);
+        await save(c, catalog);
         c.deleted ? result.removed++ : result.updated++;
       } catch (_) {
         result.failed++;
@@ -205,6 +209,11 @@ class CatalogSync {
       t.name = groups.first.first.title;
       t.year = groups.first.first.year;
       if (now - t.metaAt > _day) t.metaAt = now;
+      if (!tv && t.poster == null && groups.any((g) => g.first.category == 'Shows') && now - (_artTried[id] ?? 0) > _day) {
+        try {
+          if (!await _music.fill(t)) _artTried[id] = now;
+        } catch (_) {} // sem resposta agora; o show entra assim mesmo e a próxima busca completa
+      }
     } else {
       t.tmdbId = int.parse(id.substring(1));
       // Títulos novos, os de antes das sagas, e uma revisão a cada duas semanas.
@@ -271,13 +280,13 @@ class CatalogSync {
       final o = Title.fromMap(other.id, other.toMap(), updateTime: other.updateTime);
       o.keys = [for (final k in o.keys) if (!t.keys.contains(k)) k];
       _strip(o, scope);
-      await _save(o, catalog);
+      await save(o, catalog);
     }
-    await _save(t, catalog);
+    await save(t, catalog);
     isNew ? result.added++ : result.updated++;
   }
 
-  Future<void> _save(Title t, Map<String, Title> catalog) async {
+  Future<void> save(Title t, Map<String, Title> catalog) async {
     await db.set('titles/${t.id}', {...t.toMap(), 'at': const ServerTime()},
         ifUpdateTime: t.updateTime.isEmpty ? null : t.updateTime, mustNotExist: t.updateTime.isEmpty);
     // Relido para guardar o updateTime exato, que protege a próxima gravação.

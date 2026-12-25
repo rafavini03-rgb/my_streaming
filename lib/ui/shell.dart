@@ -14,6 +14,7 @@ import 'details.dart';
 import 'downloads_ui.dart';
 import 'identify.dart';
 import 'player.dart';
+import 'show_art.dart';
 import 'theme.dart';
 
 bool wide(BuildContext c) => MediaQuery.sizeOf(c).width >= 800;
@@ -143,7 +144,7 @@ class Poster extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
       width: width,
-      child: Tappable(label: t.name, onTap: () => openDetails(context, t), child: AspectRatio(aspectRatio: 2 / 3, child: Img(imageUrl(t.poster, 'w342'), fallback: t.name))));
+      child: Tappable(label: t.name, onTap: () => openDetails(context, t), child: AspectRatio(aspectRatio: 2 / 3, child: ShowCover.of(t) ? ShowCover(t) : Img(imageUrl(t.poster, 'w342'), fallback: t.name))));
 }
 
 class _ContinueCard extends StatelessWidget {
@@ -176,7 +177,7 @@ class _ContinueCard extends StatelessWidget {
           child: AspectRatio(
             aspectRatio: 16 / 9,
             child: Stack(fit: StackFit.expand, children: [
-              Img(imageUrl(x.episode?.still ?? t.backdrop, 'w500'), fallback: t.name),
+              ShowCover.of(t) ? ShowCover(t, wide: true, label: false) : Img(imageUrl(x.episode?.still ?? t.backdrop, 'w500'), fallback: t.name),
               const Center(child: CircleAvatar(radius: 22, backgroundColor: Colors.black54, child: Icon(Icons.play_arrow, color: Colors.white, size: 28))),
               Align(alignment: Alignment.bottomCenter, child: LinearProgressIndicator(value: x.progress?.fraction ?? 0, minHeight: 4, backgroundColor: Colors.white24)),
             ]),
@@ -409,7 +410,7 @@ class _Hero extends StatelessWidget {
     return GestureDetector(
       onTap: () => openDetails(context, t),
       child: Stack(fit: StackFit.expand, children: [
-        Img(imageUrl(t.backdrop, 'w1280'), alignment: Alignment.topCenter),
+        ShowCover.of(t) ? ShowCover(t, wide: true, label: false) : Img(imageUrl(t.backdrop, 'w1280'), alignment: Alignment.topCenter),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x000B0B0F), Color(0x000B0B0F), Color(0x990B0B0F), bg]))),
         if (w) const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xCC0B0B0F), Color(0x000B0B0F), Color(0x000B0B0F)]))),
         Positioned(
@@ -770,7 +771,7 @@ class MorePage extends StatelessWidget {
             }),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('Versão ${app.version}. Capas e informações do TMDB. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.', style: const TextStyle(color: muted, fontSize: 13)),
+              child: Text('Versão ${app.version}. Capas e informações do TMDB; artistas dos shows, do TheAudioDB e do Deezer. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.', style: const TextStyle(color: muted, fontSize: 13)),
             ),
           ]),
         ),

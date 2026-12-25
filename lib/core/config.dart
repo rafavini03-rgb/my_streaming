@@ -15,6 +15,8 @@ class Endpoints {
   static final drive = _v('MS_DRIVE', 'https://www.googleapis.com');
   static final driveToken = _v('MS_DRIVE_TOKEN', '');
   static final tmdb = _v('MS_TMDB', 'https://api.themoviedb.org');
+  static final audioDb = _v('MS_AUDIODB', 'https://www.theaudiodb.com');
+  static final deezer = _v('MS_DEEZER', 'https://api.deezer.com');
   static final images = _v('MS_IMAGES', 'https://image.tmdb.org');
 }
 

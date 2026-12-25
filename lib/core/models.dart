@@ -186,7 +186,8 @@ class Saga {
   }
 }
 
-String? imageUrl(String? path, String size) => path == null ? null : '${Endpoints.images}/t/p/$size$path';
+/// As imagens do TMDB vêm só com o caminho; as de shows, com o endereço inteiro.
+String? imageUrl(String? path, String size) => path == null || path.startsWith('http') ? path : '${Endpoints.images}/t/p/$size$path';
 
 class Profile {
   final String id;

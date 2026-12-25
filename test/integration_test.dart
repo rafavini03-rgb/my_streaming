@@ -164,6 +164,32 @@ void main() {
     expect(dono.titles.length, 11);
   }, skip: !on);
 
+  test('shows: foto do artista quando não estão no TMDB, e troca manual', () async {
+    await ctl({'add': [
+      ['dSHOW', 'Shows', 'ROOTFOLDER01'], ['sh1', 'Coldplay - Live in Buenos Aires (2022).mp4', 'dSHOW', 'a.mp4'],
+      ['sh2', 'Rock in Rio 2019 - Iron Maiden.mp4', 'dSHOW', 'a.mp4'], ['sh3', 'Banda da Escola Ao Vivo.mp4', 'dSHOW', 'a.mp4'],
+    ]});
+    await dono.syncLibrary();
+    Title show(App a, String id) => a.titles.firstWhere((t) => t.files.any((f) => f.id == id));
+    final c = show(dono, 'sh1'), i = show(dono, 'sh2'), b = show(dono, 'sh3');
+    expect([c.isShow, c.identified, c.year, c.cast, c.poster, c.backdrop], [true, false, 2022, ['Coldplay'], endsWith('/b1.jpg'), endsWith('/b2.jpg')]);
+    expect(c.overview, allOf(startsWith('Coldplay é uma banda'), hasLength(lessThan(601)), endsWith('.')));
+    expect([i.name, i.cast, i.poster], ['Rock in Rio 2019 - Iron Maiden', ['Iron Maiden'], endsWith('/b3.jpg')]);
+    expect([b.name, b.poster], ['Banda da Escola Ao Vivo', null]);
+    expect(dono.unidentified.any((t) => t.isShow), isFalse);
+    // A imagem escolhida pelo dono fica, e chega às outras contas.
+    final options = await dono.searchShowArt('Iron Maiden');
+    await dono.setShowArt(b.id, options.last);
+    await dono.syncLibrary();
+    expect(dono.lastSync, contains('nada mudou'));
+    await ana.refreshCatalog();
+    expect(show(ana, 'sh3').poster, options.last.image);
+    await expectLater(ana.setShowArt(b.id, options.first), throwsA(isA<ApiException>()));
+    await ctl({'rm': ['dSHOW', 'sh1', 'sh2', 'sh3']});
+    await dono.syncLibrary();
+    expect(dono.titles.length, 11);
+  }, skip: !on);
+
   test('identificação manual: pesquisa por nome, por link do IMDb e escolha', () async {
     final t = dono.titles.firstWhere((x) => !x.identified);
     expect(dono.unidentified.single.id, t.id);

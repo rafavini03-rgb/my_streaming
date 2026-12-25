@@ -21,7 +21,7 @@ import '../../lib/core/tmdb.dart';
 import '../../lib/core/versions.dart';
 import 'tela.dart';
 
-const version = '1.2.1';
+const version = '1.2.2';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');

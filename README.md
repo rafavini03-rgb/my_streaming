@@ -29,6 +29,7 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 
 - **Versões do mesmo filme** viram um título só. A resolução vem do Drive ou do cabeçalho do arquivo (`lib/core/versions.dart`); IMAX, HDR, dublado etc. vêm do nome do arquivo ou da pasta.
 - **Infantil** e **Shows** têm abas próprias: basta uma pasta com esse nome, em qualquer nível.
+- **Shows** que o TMDB não conhece ganham a foto e a biografia do artista, do TheAudioDB e do Deezer (`lib/core/music.dart`).
 
 ## Lançar uma versão
 

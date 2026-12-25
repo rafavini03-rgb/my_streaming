@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:meu_streaming/core/config.dart';
 import 'package:meu_streaming/core/drive.dart';
 import 'package:meu_streaming/core/models.dart';
+import 'package:meu_streaming/core/music.dart';
 import 'package:meu_streaming/core/sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_streaming/core/downloads.dart';
@@ -107,6 +108,16 @@ void main() {
     expect(t('O Rei do Show', ['Música', 'Drama']).isShow, isFalse);
     expect(t('Ao Vivo', ['Drama']).isShow, isFalse);
     expect(Tmdb.pick([{'id': 1, 'title': 'Queen: Rock Montreal'}], const ParsedFile('Queen - Rock in Rio', category: 'Shows')), isNull);
+  });
+
+  test('artista pelo nome do show', () {
+    expect(MusicCatalog.artistsIn('Coldplay - Live in Buenos Aires'), ['Coldplay']);
+    expect(MusicCatalog.artistsIn('Rock in Rio 2019 - Iron Maiden'), ['Iron Maiden']);
+    expect(MusicCatalog.artistsIn('Ivete Sangalo DVD Ao Vivo no Maracanã'), ['Ivete Sangalo']);
+    expect(MusicCatalog.artistsIn('Queen Live at Wembley'), ['Queen']);
+    expect(MusicCatalog.artistsIn('Sandy e Junior').first, 'Sandy e Junior');
+    expect(MusicCatalog.artistsIn('Legião Urbana Acústico MTV 1992'), ['Legião Urbana']);
+    expect(imageUrl('https://a.b/c.jpg', 'w500'), 'https://a.b/c.jpg');
   });
 
   test('trailer é ignorado', () => expect(parsePath('Filmes/Trailer.mkv'), isNull));

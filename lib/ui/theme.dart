@@ -74,7 +74,8 @@ class Img extends StatelessWidget {
   final BoxFit fit;
   final Alignment alignment;
   final String fallback;
-  const Img(this.url, {super.key, this.fit = BoxFit.cover, this.alignment = Alignment.center, this.fallback = ''});
+  final Widget? onError;
+  const Img(this.url, {super.key, this.fit = BoxFit.cover, this.alignment = Alignment.center, this.fallback = '', this.onError});
   @override
   Widget build(BuildContext context) {
     Widget none() => Container(
@@ -91,7 +92,7 @@ class Img extends StatelessWidget {
         alignment: alignment,
         fadeInDuration: const Duration(milliseconds: 150),
         placeholder: (_, _) => const ColoredBox(color: panelHigh),
-        errorWidget: (_, _, _) => none());
+        errorWidget: (_, _, _) => onError ?? none());
   }
 }
 

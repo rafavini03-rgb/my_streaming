@@ -17,6 +17,7 @@ import 'firebase.dart';
 import 'google_login.dart';
 import 'local_server.dart';
 import 'models.dart';
+import 'music.dart';
 import 'sync.dart';
 import 'tmdb.dart';
 import 'versions.dart';
@@ -461,6 +462,19 @@ class App extends ChangeNotifier {
     await syncLibrary();
     final now = catalog['${m.$1 ? 't' : 'm'}${m.$2}'];
     return now != null && !now.deleted && t.keys.every(now.keys.contains);
+  }
+
+  Future<List<ShowArt>> searchShowArt(String text) => MusicCatalog(client).search(text);
+
+  Future<void> setShowArt(String id, ShowArt a) async {
+    await refreshCatalog(); // outro aparelho pode ter mudado o título agora
+    final now = catalog[id];
+    if (now == null || now.deleted) throw ApiException(404, 'Este show saiu do acervo.');
+    final t = Title.fromMap(id, now.toMap(), updateTime: now.updateTime);
+    MusicCatalog.apply(t, a);
+    await CatalogSync(db!, Tmdb(tmdbKey, client)).save(t, catalog);
+    await _saveCatalog();
+    notifyListeners();
   }
 
   Future<void> saveLibrary({required String tmdb, required String sa, required List<Map<String, String>> drive}) async {

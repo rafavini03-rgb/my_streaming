@@ -10,6 +10,7 @@ import 'downloads_ui.dart';
 import 'identify.dart';
 import 'player.dart';
 import 'shell.dart';
+import 'show_art.dart';
 import 'theme.dart';
 import 'versions_ui.dart';
 
@@ -47,12 +48,12 @@ class _DetailsPageState extends State<DetailsPage> {
                 expandedHeight: w ? 440 : 260,
                 actions: [
                   const CastButton(),
-                  if (app.admin) IconButton(tooltip: 'Corrigir identificação', icon: const Icon(Icons.edit_outlined), onPressed: () => identify(context, t, replace: true)),
+                  if (app.admin) IconButton(tooltip: ShowCover.of(t) ? 'Trocar imagem' : 'Corrigir identificação', icon: const Icon(Icons.edit_outlined), onPressed: () => identify(context, t, replace: true)),
                   const SizedBox(width: 8),
                 ],
                 flexibleSpace: FlexibleSpaceBar(
                   background: Stack(fit: StackFit.expand, children: [
-                    Img(imageUrl(t.backdrop, 'w1280'), alignment: Alignment.topCenter),
+                    ShowCover.of(t) ? ShowCover(t, wide: true, label: false) : Img(imageUrl(t.backdrop, 'w1280'), alignment: Alignment.topCenter),
                     const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x800B0B0F), Color(0x000B0B0F), bg]))),
                   ]),
                 ),
@@ -112,7 +113,7 @@ class _DetailsPageState extends State<DetailsPage> {
                         const SizedBox(height: 8),
                         if (t.overview.isNotEmpty) Text(t.overview, style: const TextStyle(fontSize: 16, height: 1.5)),
                         if (!t.identified && !t.isShow) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Não encontrei este título. As capas aparecem quando ele for identificado.', style: TextStyle(color: muted))),
-                        if (t.cast.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Elenco: ${t.cast.join(', ')}', style: const TextStyle(color: muted))),
+                        if (t.cast.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text('${ShowCover.of(t) ? 'Artista' : 'Elenco'}: ${t.cast.join(', ')}', style: const TextStyle(color: muted))),
                         if (t.isSeries && cur != null) ...[
                           const SizedBox(height: 28),
                           if (t.seasons.length > 1)

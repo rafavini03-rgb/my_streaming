@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../native.dart';
 import 'auth_pages.dart' show confirm;
 import 'player.dart';
+import 'show_art.dart';
 import 'theme.dart';
 import 'versions_ui.dart';
 
@@ -259,7 +260,7 @@ class _DownloadTile extends StatelessWidget {
     final t = Title.fromMap(d.titleId, d.snapshot);
     return ListTile(
       contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-      leading: SizedBox(width: 96, height: 54, child: ClipRRect(borderRadius: BorderRadius.circular(6), child: Img(imageUrl(t.episodes.firstOrNull?.still ?? t.backdrop, 'w500')))),
+      leading: SizedBox(width: 96, height: 54, child: ClipRRect(borderRadius: BorderRadius.circular(6), child: ShowCover.of(t) ? ShowCover(t, wide: true, label: false) : Img(imageUrl(t.episodes.firstOrNull?.still ?? t.backdrop, 'w500')))),
       title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(_status(d), style: const TextStyle(color: muted)),

@@ -79,6 +79,13 @@ class H(BaseHTTPRequestHandler):
       try: s.wfile.write(body)
       except OSError: s.close_connection=True
       return
+    if p.startswith('/api/v1/json/123/search.php'):
+      b=f"http://127.0.0.1:9500/t/p/w500"
+      return s.out(200,{'artists':[{'strArtist':'Coldplay','strArtistThumb':b+'/b1.jpg','strArtistFanart':b+'/b2.jpg','strBiographyPT':'Coldplay é uma banda britânica de rock alternativo formada em 1996. '*12}] if q['s'].lower()=='coldplay' else None})
+    if p in ('/search/artist','/search/album'):
+      b=f"http://127.0.0.1:9500/t/p/w500"; al=p.endswith('album')
+      l=[(n,i) for i,n in enumerate(['Iron Maiden','Iron Maiden Tributo','Coldplay'],3) if set(q['q'].lower().split())&set(n.lower().split())]
+      return s.out(200,{'data':[{'title':n+' ao vivo','cover_xl':b+f'/b{i+3}.jpg','artist':{'name':n}} if al else {'name':n,'nb_fan':100-i,'picture_xl':b+f'/b{i}.jpg'} for n,i in l]})
     if q.get('api_key')!='chavetmdb': return s.out(401,{'status_message':'Invalid API key'})
     p=p[2:]
     if p=='/configuration': return s.out(200,{})

@@ -4,13 +4,14 @@ import '../core/app.dart';
 import '../core/models.dart';
 import '../core/tmdb.dart' show TmdbHit;
 import 'shell.dart' show openDetails;
+import 'show_art.dart';
 import 'theme.dart';
 
 /// Pesquisa manual, para o dono dizer qual é o filme ou a série de um arquivo.
 /// Com [replace], a tela de detalhes aberta dá lugar à do título escolhido.
 Future<void> identify(BuildContext context, Title t, {bool replace = false}) async {
   final nav = Navigator.of(context);
-  final id = await nav.push<String>(MaterialPageRoute(builder: (_) => IdentifyPage(t)));
+  final id = await nav.push<String>(MaterialPageRoute(builder: (_) => ShowCover.of(t) ? ShowArtPage(t) : IdentifyPage(t)));
   if (id == null || !replace || !nav.mounted) return;
   final now = app.catalog[id];
   if (now == null || now.deleted || id == t.id) return;

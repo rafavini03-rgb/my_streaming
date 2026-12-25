@@ -60,6 +60,8 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 
 O Puppy sem sessão salva esquece tudo ao desligar. Por isso o instalador cria uma camada `ydrv_*.sfs` ao lado do sistema, só com o arquivo que liga o servidor.
 
+Em FAT, exFAT e NTFS os arquivos não guardam dono nem permissão. Ali, `iniciar.sh` monta `dados.img`, um arquivo ext4 de 64 MB, por cima de `dados` e `privado`, e o Samba grava na pasta Filmes como administrador se o usuário `filmes` não puder. FAT32 não aceita arquivos de 4 GB ou mais.
+
 **Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão marcando "Publicar". O pacote vai para a Release `servidor-vVERSÃO`, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
 
 ## Testes

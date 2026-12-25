@@ -20,7 +20,7 @@ import '../../lib/core/sync.dart';
 import '../../lib/core/tmdb.dart';
 import 'tela.dart';
 
-const version = '1.1.1';
+const version = '1.1.2';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');
@@ -28,6 +28,15 @@ final _tick = Duration(seconds: int.parse(_env['MS_TICK'] ?? '60'));
 final _config = AppConfig.builtin ?? AppConfig.fromCode(_env['MS_CONFIG'] ?? '')!;
 
 Future<void> main(List<String> args) async {
+  try {
+    await _run(args);
+  } on FileSystemException catch (e) {
+    stderr.writeln('Erro: ${e.message}: ${e.path} (${e.osError?.message})');
+    exit(1);
+  }
+}
+
+Future<void> _run(List<String> args) async {
   switch (args.firstOrNull) {
     case 'servir':
       await Servidor().run();
@@ -167,7 +176,13 @@ Future<int> status() async {
   stdout.writeln('Meu Streaming, servidor $version');
   stdout.writeln('Serviço:       ${alive ? 'ligado' : 'parado (veja com: ${_env['MS_LOG'] == null ? 'journalctl -u meu-streaming -n 30' : 'tail ${_env['MS_LOG']}'})'}');
   stdout.writeln('Conta:         ${account['refreshToken'] == null ? 'falta entrar, com: meu-streaming entrar' : account['email']}');
-  stdout.writeln('Em casa:       ${urls.where((u) => !isTailscale(u)).firstOrNull ?? 'sem rede'}');
+  var home = urls.where((u) => !isTailscale(u)).firstOrNull;
+  if (home == null) {
+    // O serviço ainda não anunciou o endereço, mas a rede pode estar funcionando.
+    final ip = (await LocalServer.addresses()).where((ip) => !isTailscale('http://$ip')).firstOrNull;
+    home = ip == null ? 'sem rede' : '$ip (a rede funciona, falta o servidor ligar)';
+  }
+  stdout.writeln('Em casa:       $home');
   stdout.writeln('Fora de casa:  ${away.firstOrNull ?? 'Tailscale desligado'}');
   stdout.writeln('No acervo:     ${s['titles'] == 1 ? '1 título' : '${s['titles'] ?? 0} títulos'} deste computador');
   stdout.writeln('Situação:      ${s['note'] ?? 'ainda sem informação'}');

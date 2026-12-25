@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 erro() { echo "Erro: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || erro "abra o terminal normal do Puppy, que já é o do administrador."
 [ "$(uname -m)" = x86_64 ] || erro "este servidor precisa de um Puppy de 64 bits."
-for c in smbd smbpasswd pdbedit runuser useradd usermod openssl iptables mksquashfs; do
+for c in smbd smbpasswd pdbedit runuser useradd usermod openssl iptables mksquashfs mke2fs e2fsck mountpoint; do
   command -v $c >/dev/null || erro "este Puppy não tem o programa $c. O servidor foi feito para o BookwormPup64."
 done
 # shellcheck disable=SC1091
@@ -20,6 +20,12 @@ base=/mnt/home/meu-streaming filmes=/mnt/home/Filmes
 tipo=$(stat -f -c %T /mnt/home/)
 case $tipo in tmpfs|ramfs|isofs|squashfs|overlayfs) erro "o Puppy está rodando sem um disco para gravar ($tipo)." ;; esac
 
+teste=/mnt/home/.teste-do-meu-streaming
+touch "$teste" 2>/dev/null || erro "o disco está aberto só para leitura ($tipo). Se ele tem Windows, ligue o Windows e desligue por completo, sem hibernar."
+rm -f "$teste"
+livre=$(df -Pm /mnt/home/ | awk 'NR == 2 { print $4 }')
+[ "${livre:-0}" -ge 200 ] || erro "o disco só tem ${livre:-0} MB livres, e o servidor precisa de 200 MB."
+
 echo "1/4 Copiando o servidor para o disco"
 [ ! -x "$base/iniciar.sh" ] || ./iniciar.sh trocar
 mkdir -p "$base/dados" "$base/privado" "$filmes"
@@ -30,6 +36,8 @@ rm -rf "$base/tela"
 cp -r tela "$base/tela"
 chmod -R a+rX "$base/tela"
 [ -e "$base/pastas.conf" ] || printf '# Pastas com filmes e séries, uma por linha.\n%s\n' "$filmes" > "$base/pastas.conf"
+
+"$base/iniciar.sh" discos
 
 echo "2/4 Ligando o servidor junto com o Puppy"
 sistema() { # $1: raiz onde os arquivos entram
@@ -60,7 +68,8 @@ esac
 
 echo "3/4 Criando a pasta Filmes e o acesso pelo PC"
 "$base/iniciar.sh" preparar
-if [ ! -s "$base/privado/senha" ]; then
+"$base/iniciar.sh" testar
+if [ ! -s "$base/privado/senha" ] || [ ! -s "$base/dados/tela.json" ]; then
   echo "Crie uma senha para usar o notebook pelo seu PC. Ela abre a pasta Filmes e o controle."
   while true; do
     read -rsp "Senha nova (não aparece enquanto você digita): " s1; echo
@@ -68,7 +77,7 @@ if [ ! -s "$base/privado/senha" ]; then
     if [ -n "$s1" ] && [ "$s1" = "$s2" ]; then break; fi
     echo "As senhas não são iguais. Tente de novo."
   done
-  printf '%s\n%s\n' "$s1" "$s2" | smbpasswd -c "$base/privado/smb.conf" -s -a filmes >/dev/null
+  printf '%s\n%s\n' "$s1" "$s2" | smbpasswd -c "$base/privado/smb.conf" -s -a filmes >/dev/null || erro "não consegui criar a senha da pasta Filmes."
   printf '%s\n' "$s1" | runuser -u filmes -- env MS_DATA="$base/dados" "$base/servidor" senha-tela
   # O dropbear não conhece o formato que o Debian usa por padrão.
   (umask 077; printf '%s\n' "$s1" | openssl passwd -6 -stdin > "$base/privado/senha")
@@ -94,5 +103,6 @@ echo "  \\\\${ip:-ENDEREÇO}\\Filmes"
 echo "Para ver a tela do notebook, abra no navegador do PC (usuário: root):"
 echo "  http://${ip:-ENDEREÇO}:8788"
 echo "Para usar só o terminal, abra o PowerShell e digite: ssh root@${ip:-ENDEREÇO}"
+[ "$tipo" != msdos ] || echo "Atenção: este disco é FAT32, que só aceita arquivos de até 4 GB cada."
 echo "A senha é a mesma em todos. Para ver se está tudo certo, rode: meu-streaming status"
 echo "Para assistir fora de casa, rode: meu-streaming fora"

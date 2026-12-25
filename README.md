@@ -25,6 +25,11 @@ App de streaming pessoal para Android e Windows (Flutter). Os vídeos ficam no G
 
 `android/key.properties` e `android/meu-streaming.jks` assinam o app Android. Guarde os dois e não publique: sem eles, uma versão nova não instala por cima da antiga.
 
+## Organização dos arquivos
+
+- **Versões do mesmo filme** viram um título só. A resolução vem do Drive ou do cabeçalho do arquivo (`lib/core/versions.dart`); IMAX, HDR, dublado etc. vêm do nome do arquivo ou da pasta.
+- **Infantil** e **Shows** têm abas próprias: basta uma pasta com esse nome, em qualquer nível.
+
 ## Lançar uma versão
 
 Suba `version` em `pubspec.yaml` (o número depois do `+` também) e envie para `main`. O GitHub compila e publica nas Releases deste repositório, de onde o Addes Launcher baixa. Sem subir a versão, nada novo é publicado.

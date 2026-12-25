@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart' hide Title;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../cast/controller.dart';
 import '../core/app.dart';
 import '../core/local_server.dart' show randomToken;
 import '../core/models.dart';
@@ -10,6 +11,7 @@ import 'identify.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'theme.dart';
+import 'versions_ui.dart';
 
 class DetailsPage extends StatefulWidget {
   final String id;
@@ -22,13 +24,14 @@ class _DetailsPageState extends State<DetailsPage> {
   int? season;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: app,
+        listenable: Listenable.merge([app, app.downloads, cast]),
         builder: (context, _) {
           final t = app.catalog[widget.id];
           if (t == null || t.deleted) return Scaffold(appBar: AppBar(), body: const Center(child: Text('Este título saiu do acervo.')));
           final s = app.stateOf(t.id);
           final target = app.target(t);
           final w = wide(context);
+          final version = target == null ? null : app.versions(target, tv: cast.active).firstOrNull;
           final cur = season ?? target?.episode?.s ?? t.seasons.firstOrNull;
           final resuming = target?.progress?.started ?? false;
           final saga = app.sagas.where((s) => s.films.contains(t)).firstOrNull;
@@ -66,7 +69,7 @@ class _DetailsPageState extends State<DetailsPage> {
                         const SizedBox(height: 8),
                         TitleFacts(t),
                         const SizedBox(height: 16),
-                        if (app.admin && !t.identified) ...[
+                        if (app.admin && !t.identified && !t.isShow) ...[
                           OutlinedButton.icon(onPressed: () => identify(context, t, replace: true), icon: const Icon(Icons.manage_search), label: const Text('Não reconhecido. Pesquisar título')),
                           const SizedBox(height: 12),
                         ],
@@ -78,6 +81,19 @@ class _DetailsPageState extends State<DetailsPage> {
                                 icon: const Icon(Icons.play_arrow),
                                 label: Text('${resuming ? 'Continuar' : 'Assistir'}${target.episode == null ? '' : ' T${target.episode!.s}:E${target.episode!.e}'}')),
                           ),
+                        if (target != null && version != null && target.files.length > 1) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: w ? 320 : double.infinity,
+                            child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final f = await pickVersion(context, target, current: version);
+                                  if (f != null) await app.chooseVersion(t, f, tv: cast.active);
+                                },
+                                icon: const Icon(Icons.high_quality_outlined),
+                                label: Text('${version.version} · ${target.files.length} versões', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          ),
+                        ],
                         if (resuming && target != null) ...[
                           const SizedBox(height: 8),
                           SizedBox(width: w ? 320 : double.infinity, child: LinearProgressIndicator(value: target.progress!.fraction, backgroundColor: Colors.white24)),
@@ -91,16 +107,11 @@ class _DetailsPageState extends State<DetailsPage> {
                           _Act(s.like < 0 ? Icons.thumb_down : Icons.thumb_down_outlined, 'Não gostei', s.like < 0, () => app.setLike(t.id, s.like < 0 ? 0 : -1)),
                           _Act(Icons.playlist_add, 'Listas', app.lists.values.any((l) => l.items.contains(t.id)), () => _lists(context, t)),
                           if (!t.isSeries && t.files.isNotEmpty) DownloadButton(t, null, labeled: true),
-                          if (target != null && target.files.length > 1)
-                            _Act(Icons.high_quality_outlined, 'Versões', false, () async {
-                              final f = await pickFile(context, target.files);
-                              if (f != null && context.mounted) startWatching(context, target, file: f);
-                            }),
                           if (t.imdbId != null) _Act(Icons.open_in_new, 'IMDb', false, () => launchUrl(Uri.parse('https://www.imdb.com/title/${t.imdbId}/'), mode: LaunchMode.externalApplication)),
                         ]),
                         const SizedBox(height: 8),
                         if (t.overview.isNotEmpty) Text(t.overview, style: const TextStyle(fontSize: 16, height: 1.5)),
-                        if (!t.identified) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Não encontrei este título. As capas aparecem quando ele for identificado.', style: TextStyle(color: muted))),
+                        if (!t.identified && !t.isShow) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Não encontrei este título. As capas aparecem quando ele for identificado.', style: TextStyle(color: muted))),
                         if (t.cast.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Elenco: ${t.cast.join(', ')}', style: const TextStyle(color: muted))),
                         if (t.isSeries && cur != null) ...[
                           const SizedBox(height: 28),
@@ -185,8 +196,11 @@ class _EpisodeTile extends StatelessWidget {
                         title: const Text('Escolher versão'),
                         onTap: () async {
                           Navigator.pop(c);
-                          final f = await pickFile(context, e.files);
-                          if (f != null) play(f);
+                          final target = PlayTarget(t, e, null);
+                          final f = await pickVersion(context, target, current: app.versions(target, tv: cast.active).first);
+                          if (f == null) return;
+                          await app.chooseVersion(t, f, tv: cast.active);
+                          play(f);
                         }),
                 ]),
               )),

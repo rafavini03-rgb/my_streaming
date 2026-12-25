@@ -5,11 +5,13 @@ import 'package:http/http.dart' as http;
 
 import 'config.dart';
 import 'firebase.dart' show ApiException;
+import 'versions.dart' show qualityOf;
 
 class ScannedFile {
   final String id, path;
   final int size;
-  const ScannedFile(this.id, this.path, this.size);
+  final int quality; // resolução que a origem já conhece; 0 se não souber
+  const ScannedFile(this.id, this.path, this.size, [this.quality = 0]);
 }
 
 /// Leitura do Google Drive por uma "conta de serviço": um e-mail robô que só
@@ -78,7 +80,7 @@ class DriveClient {
         do {
           final m = await _get('files', {
             'q': '($q) and trashed = false',
-            'fields': 'nextPageToken,files(id,name,mimeType,size,parents)',
+            'fields': 'nextPageToken,files(id,name,mimeType,size,parents,videoMediaMetadata(width,height))',
             'pageSize': '1000',
             'supportsAllDrives': 'true',
             'includeItemsFromAllDrives': 'true',
@@ -92,7 +94,7 @@ class DriveClient {
             if (f['mimeType'] == _folder) {
               if (seen.add(id)) next[id] = '$path/';
             } else {
-              out.add(ScannedFile(id, path, int.tryParse('${f['size']}') ?? 0));
+              out.add(ScannedFile(id, path, int.tryParse('${f['size']}') ?? 0, _quality(f['videoMediaMetadata'])));
             }
           }
           page = m['nextPageToken'] as String?;
@@ -102,6 +104,9 @@ class DriveClient {
     }
     return out;
   }
+
+  static int _quality(dynamic m) =>
+      m is Map ? qualityOf((m['width'] as num?)?.toInt() ?? 0, (m['height'] as num?)?.toInt() ?? 0) : 0;
 
   /// Aceita o link da pasta ou só o código dela.
   static String? folderIdFrom(String text) {

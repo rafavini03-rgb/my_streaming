@@ -19,6 +19,7 @@ import 'local_server.dart';
 import 'models.dart';
 import 'sync.dart';
 import 'tmdb.dart';
+import 'versions.dart';
 
 enum Stage { starting, login, verify, waiting, profiles, home }
 
@@ -212,7 +213,7 @@ class App extends ChangeNotifier {
     _syncTimer?.cancel();
     await downloads.clear();
     await server.stop();
-    for (final k in ['session', 'profiles', 'admin']) {
+    for (final k in ['session', 'profiles', 'admin', 'versions']) {
       await prefs.remove(k);
     }
     for (final f in dir.listSync().whereType<File>()) {
@@ -394,7 +395,7 @@ class App extends ChangeNotifier {
       final overrides = {
         for (final d in await db!.list('overrides')) d.data['key'] as String: d.data['imdb'] as String
       };
-      final sync = CatalogSync(db!, Tmdb(tmdbKey, client), onStatus: status);
+      final sync = CatalogSync(db!, Tmdb(tmdbKey, client), onStatus: status, probe: probeFile);
       if (_drive != null) {
         try {
           status('Lendo o Google Drive');
@@ -431,8 +432,14 @@ class App extends ChangeNotifier {
     status('');
   }
 
-  /// Títulos que o TMDB não reconheceu. Só o dono resolve.
-  List<Title> get unidentified => admin ? [for (final t in titles) if (!t.identified) t] : const [];
+  Future<int> probeFile(String id) async {
+    final f = server.resolve(id);
+    return f == null ? 0 : probeQuality(f);
+  }
+
+  /// Títulos que o TMDB não reconheceu. Shows ficam de fora, porque muitos nem
+  /// existem lá; o lápis na página do show ainda permite escolher um. Só o dono resolve.
+  List<Title> get unidentified => admin ? [for (final t in titles) if (!t.identified && !t.isShow) t] : const [];
 
   Future<List<TmdbHit>> searchTmdb(String text) {
     if (!libraryReady) throw ApiException(0, 'Salve antes a chave do TMDB, em Acervo.');
@@ -584,6 +591,44 @@ class App extends ChangeNotifier {
             _subLabel(s)
           )
     ]);
+  }
+
+  // ───────────── Versões do mesmo título ─────────────
+
+  Map<String, dynamic> get _choices => jsonDecode(prefs.getString('versions') ?? '{}') as Map<String, dynamic>;
+
+  /// Guarda a versão escolhida, só neste aparelho: o 4K do computador não
+  /// serve necessariamente para o celular. Em séries vale para os outros episódios.
+  Future<void> chooseVersion(Title t, FileRef f, {bool tv = false}) async {
+    await prefs.setString('versions', jsonEncode({..._choices, '${tv ? 'tv:' : ''}${t.id}': ['${f.scope}/${f.id}', f.version]}));
+    notifyListeners();
+  }
+
+  /// Os arquivos na ordem em que devem ser tentados.
+  List<FileRef> versions(PlayTarget t, {bool tv = false}) {
+    final all = rankFiles(t.files, tv: tv);
+    if (all.length < 2) return all;
+    final kept = tv ? null : all.where((f) => downloads.local(f) != null).firstOrNull;
+    final c = _choices['${tv ? 'tv:' : ''}${t.title.id}'] as List?;
+    final chosen = c == null
+        ? null
+        : all.where((f) => '${f.scope}/${f.id}' == c[0]).firstOrNull ?? all.where((f) => f.version == c[1]).firstOrNull;
+    final first = offline ? kept ?? chosen : chosen ?? kept; // o que está no aparelho não gasta internet
+    return first == null ? all : [first, for (final f in all) if (f != first) f];
+  }
+
+  /// Abre o primeiro arquivo que responder. O computador desligado não impede
+  /// de assistir quando o mesmo vídeo também está no Drive.
+  Future<(FileRef, Playable)> openFirst(List<FileRef> files, {String? forHost}) async {
+    Object? first;
+    for (final f in files) {
+      try {
+        return (f, await resolve(f, forHost: forHost));
+      } catch (e) {
+        first ??= e;
+      }
+    }
+    throw first ?? ApiException(404, 'Este vídeo saiu do acervo.');
   }
 
   static bool _textSub(String n) => n.toLowerCase().endsWith('.srt') || n.toLowerCase().endsWith('.vtt');

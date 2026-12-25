@@ -1,5 +1,6 @@
 import 'config.dart';
 import 'parser.dart' show normalize;
+import 'versions.dart';
 
 /// Um arquivo de vídeo (ou legenda) em uma das origens.
 /// scope: "drive" ou "hd:" seguido do código do computador.
@@ -7,22 +8,39 @@ class FileRef {
   final String scope, id, name;
   final int size;
   final List<SubRef> subs;
-  const FileRef(this.scope, this.id, this.name, this.size, [this.subs = const []]);
+  final int measured; // resolução lida do próprio vídeo; 0 se não foi possível
+  final String? tags; // versão, pelo nome do arquivo e da pasta; nulo em catálogos antigos
+  const FileRef(this.scope, this.id, this.name, this.size, [this.subs = const [], this.measured = 0, this.tags]);
 
   factory FileRef.fromMap(Map m) => FileRef(m['k'] as String, m['id'] as String, m['n'] as String,
-      (m['z'] as num?)?.toInt() ?? 0, [for (final s in m['subs'] as List? ?? const []) SubRef.fromMap(s as Map)]);
+      (m['z'] as num?)?.toInt() ?? 0, [for (final s in m['subs'] as List? ?? const []) SubRef.fromMap(s as Map)],
+      (m['q'] as num?)?.toInt() ?? 0, m['v'] as String?);
   Map<String, dynamic> toMap() =>
-      {'k': scope, 'id': id, 'n': name, 'z': size, if (subs.isNotEmpty) 'subs': [for (final s in subs) s.toMap()]};
+      {'k': scope, 'id': id, 'n': name, 'z': size, if (measured > 0) 'q': measured, 'v': ?tags, if (subs.isNotEmpty) 'subs': [for (final s in subs) s.toMap()]};
 
   bool get isDrive => scope == 'drive';
   String get ext => name.contains('.') ? name.split('.').last.toLowerCase() : '';
-  String get quality => RegExp(r'(2160|1080|720|480)p', caseSensitive: false).stringMatch(name)?.toLowerCase() ?? '';
-  String get label => [
-        if (quality.isNotEmpty) quality,
-        ext.toUpperCase(),
-        if (size > 0) '${(size / (1 << 30)).toStringAsFixed(1)} GB',
-        isDrive ? 'Google Drive' : 'HD do computador',
+  @override
+  bool operator ==(Object other) => other is FileRef && other.scope == scope && other.id == id;
+  @override
+  int get hashCode => Object.hash(scope, id);
+
+  FileRef withQuality(int q) => FileRef(scope, id, name, size, subs, q, tags);
+
+  /// 2160, 1080, 720… ou 0 quando não dá para saber.
+  int get height => measured > 0 ? measured : qualityIn(name);
+  String get edition => tags ?? editionIn(name);
+
+  /// "4K · IMAX". O formato só aparece quando não há nada melhor a dizer.
+  String get version => [
+        if (height > 0) qualityName(height),
+        if (edition.isNotEmpty) edition,
+        if (height == 0 && edition.isEmpty) ext.toUpperCase(),
       ].join(' · ');
+  String get place => isDrive ? 'Google Drive' : 'Computador';
+
+  /// Internet que o vídeo pede, em Mbps, para uma duração em minutos.
+  int mbps(int minutes) => minutes <= 0 || size <= 0 ? 0 : (size * 8 / 1e6 / (minutes * 60)).ceil();
 }
 
 class SubRef {
@@ -136,6 +154,12 @@ class Title {
     final i = episodes.indexWhere((x) => x.key == e.key);
     return i < 0 || i + 1 >= episodes.length ? null : episodes[i + 1];
   }
+
+  /// Show de música: pela pasta Shows ou, fora dela, pelo que diz o TMDB.
+  bool get isShow =>
+      cats.contains('Shows') ||
+      !isSeries && genres.contains('Música') && _live.hasMatch(normalize('$name $originalName ${files.map((f) => f.name).join(' ')}'));
+  static final _live = RegExp(r'\b(ao vivo|live|in concert|concerto|tour|unplugged|acustico)\b');
 
   bool get forKids => cats.contains('Infantil') || genres.any((g) => const {'Família', 'Kids', 'Infantil'}.contains(g));
 }

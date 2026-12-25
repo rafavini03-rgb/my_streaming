@@ -10,8 +10,10 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../cast/controller.dart';
 import '../core/app.dart';
 import '../core/models.dart';
+import '../core/versions.dart';
 import 'cast_ui.dart';
 import 'theme.dart';
+import 'versions_ui.dart';
 
 /// Toca aqui ou na TV, se houver uma conectada.
 Future<void> startWatching(BuildContext context, PlayTarget t, {FileRef? file}) async {
@@ -41,11 +43,13 @@ class _PlayerPageState extends State<PlayerPage> {
   late PlayTarget target = widget.target;
   FileRef? file;
   List<(String, String)> extraSubs = [];
-  Timer? _hide, _save;
+  Timer? _hide, _save, _slow;
+  bool stalled = false;
   bool visible = true, full = false, leaving = false;
   String? error;
   double? drag;
   int _load = 0;
+  Duration _from = Duration.zero; // onde o vídeo atual começou
   Duration pos = Duration.zero, dur = Duration.zero;
 
   @override
@@ -62,7 +66,7 @@ class _PlayerPageState extends State<PlayerPage> {
             dur = d;
             if (d > Duration.zero) error = null;
           })),
-      player.stream.buffering.listen((_) => setState(() {})),
+      player.stream.buffering.listen((v) => setState(() => _watchStall(v))),
       player.stream.playing.listen((v) {
         setState(() {});
         if (!v) _persist();
@@ -87,18 +91,20 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _open(PlayTarget t, {FileRef? file, Duration? from}) async {
     final n = ++_load;
+    _slow?.cancel();
     setState(() {
       target = t;
       error = null;
+      stalled = false;
+      this.file = file; // se falhar, a lista mostra qual foi
       pos = dur = Duration.zero;
       extraSubs = [];
     });
     try {
-      final f = file ?? _best(t.files);
-      this.file = f;
-      final v = await app.resolve(f);
+      final (f, v) = await app.openFirst(file != null ? [file] : app.versions(t));
       if (n != _load || !mounted) return;
-      final start = from ?? Duration(seconds: t.progress?.started ?? false ? t.progress!.pos - 3 : 0);
+      this.file = f;
+      final start = _from = from ?? Duration(seconds: t.progress?.started ?? false ? t.progress!.pos - 3 : 0);
       extraSubs = v.subs;
       await player.open(Media(v.url, start: start));
       // Legenda que acompanha o arquivo já entra ligada.
@@ -111,12 +117,37 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  static FileRef _best(List<FileRef> files) {
-    // O que já está no aparelho não gasta internet.
-    final kept = files.where((f) => app.downloads.local(f) != null).firstOrNull;
-    if (kept != null) return kept;
-    int score(FileRef f) => (int.tryParse(f.quality.replaceAll('p', '')) ?? 700) + (f.isDrive ? 0 : 1);
-    return files.reduce((a, b) => score(b) > score(a) ? b : a);
+  /// Uma versão mais leve do que a que está tocando, se houver.
+  FileRef? get lighter {
+    final f = file;
+    if (f == null) return null;
+    return app.versions(target).where((x) => x.height > 0 && x.height < f.height).fold<FileRef?>(null, (a, b) => a == null || b.height > a.height ? b : a);
+  }
+
+  /// Parado por mais de 8 segundos: a internet não dá conta desta versão.
+  void _watchStall(bool waiting) {
+    _slow?.cancel();
+    if (!waiting) {
+      stalled = false;
+    } else {
+      _slow = Timer(const Duration(seconds: 8), () {
+        if (mounted) setState(() => stalled = true);
+      });
+    }
+  }
+
+  Future<void> _switchTo(FileRef f) async {
+    final at = dur > Duration.zero ? pos : _from;
+    await app.chooseVersion(target.title, f);
+    if (mounted) await _open(target, file: f, from: at);
+  }
+
+  Future<void> _versions() async {
+    _hide?.cancel();
+    final f = await pickVersion(context, target, current: file);
+    if (!mounted) return;
+    if (f != null && f != file) await _switchTo(f);
+    _poke();
   }
 
   void _persist() {
@@ -153,6 +184,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     _hide?.cancel();
     _save?.cancel();
+    _slow?.cancel();
     if (!leaving) _persist();
     player.dispose();
     WakelockPlus.disable().catchError((_) {});
@@ -249,13 +281,6 @@ class _PlayerPageState extends State<PlayerPage> {
                         }),
                       ]),
                     ),
-                    if (target.files.length > 1) ...[
-                      head('Versão'),
-                      for (final f in target.files) item(f.label, f == file, () async {
-                        Navigator.pop(c);
-                        await _open(target, file: f, from: pos);
-                      }),
-                    ],
                     const SizedBox(height: 16),
                   ]),
                 ),
@@ -317,7 +342,8 @@ class _PlayerPageState extends State<PlayerPage> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Text(error!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
                       const SizedBox(height: 16),
-                      FilledButton(onPressed: () => _open(target, file: file), child: const Text('Tentar de novo')),
+                      FilledButton(onPressed: () => _open(target, file: file, from: _from), child: const Text('Tentar de novo')),
+                      if (target.files.length > 1) TextButton(onPressed: _versions, child: const Text('Escolher outra versão')),
                     ]),
                   ),
                 ),
@@ -334,6 +360,8 @@ class _PlayerPageState extends State<PlayerPage> {
                           IconButton(tooltip: 'Voltar', icon: const Icon(Icons.arrow_back), onPressed: _exit),
                           const SizedBox(width: 8),
                           Expanded(child: Text(target.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+                          if (target.files.length > 1)
+                            TextButton.icon(onPressed: _versions, icon: const Icon(Icons.high_quality_outlined), label: Text(file == null ? 'Versão' : file!.height > 0 ? qualityName(file!.height) : file!.version, maxLines: 1)),
                           CastButton(onConnected: _toTv),
                           IconButton(tooltip: 'Áudio, legenda e velocidade', icon: const Icon(Icons.subtitles_outlined), onPressed: _tracks),
                           const SizedBox(width: 8),
@@ -376,6 +404,8 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                 ),
               ),
+              if (stalled && error == null && lighter != null)
+                Positioned(right: 24, bottom: 88, child: FilledButton.icon(onPressed: () => _switchTo(lighter!), icon: const Icon(Icons.speed), label: Text('Está travando? Usar ${qualityName(lighter!.height)}'))),
               if (offerNext) Positioned(right: 24, bottom: 88, child: FilledButton.icon(onPressed: _playNext, icon: const Icon(Icons.skip_next), label: const Text('Próximo episódio'))),
             ]),
           ),

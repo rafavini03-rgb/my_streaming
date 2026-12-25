@@ -7,9 +7,9 @@ import '../cast/controller.dart';
 import '../cast/discovery.dart';
 import '../core/app.dart';
 import '../core/local_server.dart';
-import '../core/models.dart';
 import '../native.dart';
 import 'theme.dart';
+import 'versions_ui.dart';
 
 class CastButton extends StatelessWidget {
   final VoidCallback? onConnected;
@@ -241,6 +241,19 @@ class _RemoteState extends State<_Remote> {
                 if (cast.device!.kind != CastKind.browser)
                   Row(children: [const Icon(Icons.volume_up, color: muted), Expanded(child: Slider(value: cast.volume, onChanged: (v) => setState(() => cast.volume = v), onChangeEnd: cast.setVolume))]),
                 Wrap(spacing: 12, alignment: WrapAlignment.center, children: [
+                  if (t != null && t.files.length > 1)
+                    OutlinedButton.icon(
+                        onPressed: () async {
+                          final f = await pickVersion(context, t, current: cast.file);
+                          if (f == null || f == cast.file) return;
+                          final at = cast.status.position;
+                          await app.chooseVersion(t.title, f, tv: true);
+                          await cast.play(t, file: f, from: at).catchError((Object e) {
+                            if (context.mounted) toast(context, friendly(e));
+                          });
+                        },
+                        icon: const Icon(Icons.high_quality_outlined),
+                        label: Text(cast.file?.version ?? 'Versão')),
                   if (next != null) OutlinedButton.icon(onPressed: () => cast.play(PlayTarget(t!.title, next, null)).catchError((_) {}), icon: const Icon(Icons.skip_next), label: const Text('Próximo episódio')),
                   TextButton(
                       onPressed: () {
@@ -256,11 +269,3 @@ class _RemoteState extends State<_Remote> {
       );
 }
 
-/// Escolha de versão quando há mais de um arquivo do mesmo título.
-Future<FileRef?> pickFile(BuildContext context, List<FileRef> files) => showModalBottomSheet<FileRef>(
-    context: context,
-    builder: (c) => SafeArea(
-          child: ListView(shrinkWrap: true, children: [
-            for (final f in files) ListTile(title: Text(f.label), subtitle: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted)), onTap: () => Navigator.pop(c, f)),
-          ]),
-        ));

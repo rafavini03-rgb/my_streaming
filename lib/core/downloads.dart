@@ -109,6 +109,8 @@ class Downloads extends ChangeNotifier {
     }
     items.add(DownloadItem(randomToken(9), t.id, key, PlayTarget(t, e, null).label, f, snap.toMap(),
         allowMobile: allowMobile, total: f.size));
+    // Quem baixa uma versão quer assistir a ela, e não a outra pela internet.
+    if (e == null && t.files.length > 1) await app.chooseVersion(t, f);
     notifyListeners();
     await _save();
     unawaited(work());

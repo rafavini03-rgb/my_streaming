@@ -18,9 +18,10 @@ import '../../lib/core/models.dart';
 import '../../lib/core/parser.dart' show videoExts;
 import '../../lib/core/sync.dart';
 import '../../lib/core/tmdb.dart';
+import '../../lib/core/versions.dart';
 import 'tela.dart';
 
-const version = '1.2.0';
+const version = '1.2.1';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');
@@ -418,13 +419,18 @@ class Servidor {
     if (key.isEmpty) return _status('Falta a chave do TMDB. Coloque no app, em Acervo.', ok: false);
     final overrides = {for (final d in await db!.list('overrides')) d.data['key'] as String: d.data['imdb'] as String};
     final result =
-        await CatalogSync(db!, Tmdb(key, client), onStatus: _status).run(scope, files, catalog, overrides);
+        await CatalogSync(db!, Tmdb(key, client), onStatus: _status, probe: _probe).run(scope, files, catalog, overrides);
     _saveCatalog();
     _synced = sign;
     _syncAt = DateTime.now().add(Duration(minutes: result.failed > 0 ? 2 : 10));
     final t = DateTime.now();
     if (result.added + result.updated + result.removed + result.failed > 0) stdout.writeln('Acervo: $result');
     _status(_done = 'Tudo certo. Última busca às ${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}: $result.');
+  }
+
+  Future<int> _probe(String id) async {
+    final f = server.resolve(id);
+    return f == null ? 0 : probeQuality(f);
   }
 
   Future<void> refreshCatalog() async {

@@ -17,6 +17,7 @@ class CastController extends ChangeNotifier {
   StreamSubscription<CastStatus>? _sub;
   CastDevice? device;
   PlayTarget? playing;
+  FileRef? file; // a versão que está na TV
   CastStatus status = const CastStatus(CastState.idle);
   bool connecting = false;
   String? error;
@@ -54,14 +55,14 @@ class CastController extends ChangeNotifier {
     final s = _session!;
     playing = t;
     error = null;
-    final f = file ?? best(t.files);
     status = const CastStatus(CastState.loading);
     notifyListeners();
     // O serviço em segundo plano impede o Android de parar a transmissão
     // quando a tela apaga ou outro aplicativo é aberto.
     await Native.castStarted(t.label, device!.name);
     try {
-      final v = await app.resolve(f, forHost: device!.host);
+      final (f, v) = await app.openFirst(file != null ? [file] : app.versions(t, tv: true), forHost: device!.host);
+      this.file = f;
       final saved = t.progress;
       await s.load(CastMedia(v.url, t.title.name, mimeOf(f.name),
           subtitle: t.episode == null ? null : 'T${t.episode!.s}:E${t.episode!.e} ${t.episode!.title}',
@@ -76,12 +77,6 @@ class CastController extends ChangeNotifier {
       notifyListeners();
       rethrow;
     }
-  }
-
-  /// Para TV, MP4 é o que mais aparelhos aceitam; depois, 1080p antes de 4K.
-  static FileRef best(List<FileRef> files) {
-    int score(FileRef f) => (const {'mp4', 'm4v'}.contains(f.ext) ? 10 : 0) + (f.quality == '2160p' ? 0 : 3) + (f.isDrive ? 0 : 1);
-    return files.reduce((a, b) => score(b) > score(a) ? b : a);
   }
 
   void _onStatus(CastStatus s) {

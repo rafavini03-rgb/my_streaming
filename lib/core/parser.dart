@@ -17,6 +17,9 @@ const subExts = {'srt', 'vtt', 'ass', 'ssa'};
 /// Pastas que marcam o que está dentro como infantil, em qualquer nível.
 const kidsFolders = {'infantil', 'infantis', 'kids', 'criancas', 'desenhos', 'desenhos infantis', 'filmes infantis', 'series infantis'};
 
+/// Pastas de shows de música, em qualquer nível.
+const showFolders = {'show', 'shows', 'shows musicais', 'shows de musica', 'shows ao vivo', 'musica ao vivo', 'concertos', 'dvds de shows'};
+
 const _from = 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿ';
 const _to = 'aaaaaaceeeeiiiinooooouuuuyy';
 
@@ -45,8 +48,10 @@ final _ep = RegExp(r'(?:^|[^\p{L}])(?:epis[oó]dio|episode|cap[ií]tulo|ep|e)\s*
 final _lead = RegExp(r'^\s*(\d{1,4})(?:\D|$)');
 final _dash = RegExp(r'\s-\s(\d{1,4})(?:\s|$|v\d)');
 final _tags = RegExp(
-    r'\b(2160p|1080p|1080i|720p|480p|360p|4k|uhd|hdr10?|blu-?ray|b[rd]rip|web-?dl|webrip|web|hdtv|hdrip|dvdrip|dvd|cam|x26[45]|h ?26[45]|hevc|avc|xvid|aac|ac3|eac3|dts|ddp?5?|atmos|truehd|dual|dublado|legendado|leg|dub|nacional|remux|remastered|extended|proper|repack|unrated|multi|10bit|complete|completa)\b',
+    r'\b(4320p|2160p|1440p|1080p|1080i|720p|576p|480p|360p|8k|4k|uhd|ultra ?hd|full ?hd|fhd|hdr10?|dolby ?vision|imax|open ?matte|vers[aã]o (?:imax|estendida|do diretor)|director.?s cut|remasterizad[ao]|sem cortes|dual ?[aá]udio|blu-?ray|b[rd]rip|web-?dl|webrip|web|hdtv|hdrip|dvdrip|dvd|cam|x26[45]|h ?26[45]|hevc|avc|xvid|aac|ac3|eac3|dts|ddp?5?|atmos|truehd|dual|dublado|legendado|leg|dub|nacional|remux|remastered|extended|proper|repack|unrated|multi|10bit|complete|completa)\b',
     caseSensitive: false);
+
+final _leading = RegExp(r'^(?:[\s\-–(\[]*\b(?:2160p|1080p|720p|480p|8k|4k|uhd|full ?hd|imax)\b[\s\-–)\]]*)+', caseSensitive: false);
 
 String _spaces(String s) => s.replaceAll(RegExp(r'[._]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
@@ -64,11 +69,25 @@ String _spaces(String s) => s.replaceAll(RegExp(r'[._]+'), ' ').replaceAll(RegEx
     break;
   }
   s = s.replaceAll(RegExp(r'\[[^\]]*\]|\{[^}]*\}'), ' ');
+  // "4K - Filme" e "IMAX Filme": o que vem antes do nome não faz parte dele.
+  s = s.replaceFirst(_leading, '');
   final t = _tags.firstMatch(s);
   if (t != null && t.start > 0) s = s.substring(0, t.start);
   s = s.replaceAll(RegExp(r'\(\s*\)'), ' ').replaceAll(RegExp(r'\s+'), ' ');
   s = s.replaceAll(RegExp(r'^[\s\-–(\[]+|[\s\-–(\[]+$'), '');
   return (s, year);
+}
+
+/// Nome de um show. O ano e palavras como "DVD" podem estar no meio e fazem
+/// diferença: "Rock in Rio 2019 - Iron Maiden".
+(String, int?) cleanShow(String raw) {
+  var s = _spaces(raw.replaceAll(_imdb, ' ')).replaceAll(RegExp(r'\[[^\]]*\]|\{[^}]*\}'), ' ');
+  final t = RegExp(r'\b(4320p|2160p|1440p|1080[pi]|720p|576p|480p|360p|blu-?ray|b[rd]rip|web-?dl|webrip|hdtv|dvdrip|x26[45]|h ?26[45]|hevc|aac|ac3|dts)\b', caseSensitive: false).firstMatch(s);
+  if (t != null && t.start > 0) s = s.substring(0, t.start);
+  s = s.replaceAll(RegExp(r'\b(8k|4k|uhd|ultra ?hd|full ?hd|fhd|hdr10?)\b', caseSensitive: false), ' ');
+  s = _spaces(s.replaceAll(RegExp(r'\(\s*\)'), ' ')).replaceAll(RegExp(r'^[\s\-–(\[]+|[\s\-–(\[]+$'), '');
+  final y = RegExp(r'^(.+?)[\s\-–(]+((?:19|20)\d{2})\)?$').firstMatch(s);
+  return y == null ? (s, null) : (y.group(1)!, int.parse(y.group(2)!));
 }
 
 bool isGeneric(String dir) => _generic.contains(normalize(dir));
@@ -105,13 +124,14 @@ ParsedFile? parsePath(String path) {
 
   int? season, episode;
   var before = '';
-  final m = _se.firstMatch(name) ?? _long.firstMatch(name) ?? _nx.firstMatch(name);
+  final show = parts.any((d) => showFolders.contains(normalize(d)));
+  final m = _se.firstMatch(name) ?? _long.firstMatch(name) ?? (show ? null : _nx.firstMatch(name));
   if (m != null) {
     season = int.parse(m.group(1)!);
     episode = int.parse(m.group(2)!);
     before = name.substring(0, m.start);
   } else {
-    final x = _ep.firstMatch(name) ?? (dirSeason != null ? _lead.firstMatch(name) ?? _dash.firstMatch(name) : null);
+    final x = show && dirSeason == null ? null : _ep.firstMatch(name) ?? (dirSeason != null ? _lead.firstMatch(name) ?? _dash.firstMatch(name) : null);
     if (x != null) {
       season = dirSeason ?? 1;
       episode = int.parse(x.group(1)!);
@@ -123,6 +143,8 @@ ParsedFile? parsePath(String path) {
   final kids = parts.where((d) => kidsFolders.contains(normalize(d))).firstOrNull;
   final category = kids != null
       ? 'Infantil'
+      : show && episode == null
+      ? 'Shows'
       : parts.length > 1 && !isGeneric(parts.first) ||
           parts.length == 1 && dirSeason == null && !isGeneric(parts.first)
       ? _spaces(parts.first)
@@ -148,11 +170,18 @@ ParsedFile? parsePath(String path) {
     return ParsedFile(t, year: y, season: season, episode: episode, imdbId: imdb, category: category);
   }
 
+  if (category == 'Shows') {
+    final (t, y) = cleanShow(base);
+    return ParsedFile(t.isEmpty ? name : t, year: y, imdbId: imdb, category: category);
+  }
+
   var (t, y) = cleanTitle(base);
   if (y == null && parts.isNotEmpty) {
     final c = cleanTitle(parts.last);
     if (c.$2 != null && c.$1.isNotEmpty) (t, y) = c;
   }
+  // "Premonição 6/IMAX 4K.mkv": o nome está na pasta.
+  if (t.isEmpty && titleDir(parts.length - 1) != null) (t, y) = cleanTitle(parts.last);
   if (t.isEmpty) t = name;
   return ParsedFile(t, year: y, imdbId: imdb, category: category);
 }

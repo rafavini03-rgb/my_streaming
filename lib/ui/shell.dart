@@ -26,11 +26,12 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  int tab = 0;
+  String tab = 'Início'; // pelo nome, porque a aba Shows pode aparecer depois
   static const _all = [
     ('Início', Icons.home_outlined, Icons.home, HomeTab()),
     ('Filmes', Icons.movie_outlined, Icons.movie, BrowseTab(Browse.movies, key: ValueKey('f'))),
     ('Séries', Icons.tv_outlined, Icons.tv, BrowseTab(Browse.series, key: ValueKey('s'))),
+    ('Shows', Icons.music_note_outlined, Icons.music_note, BrowseTab(Browse.shows, key: ValueKey('w'))),
     ('Infantil', Icons.child_care_outlined, Icons.child_care, BrowseTab(Browse.kids, key: ValueKey('i'))),
     ('Minha lista', Icons.bookmark_border, Icons.bookmark, MyListTab()),
     ('Baixados', Icons.download_outlined, Icons.download, DownloadsTab()),
@@ -45,11 +46,12 @@ class _ShellState extends State<Shell> {
     final w = wide(context);
     // No perfil infantil tudo já é infantil.
     // No celular a busca fica no topo, para as abas caberem embaixo.
-    final tabs = [for (final t in _all) if ((t.$1 != 'Infantil' || !app.profile!.kids) && (w || t.$1 != 'Buscar')) t];
-    final tab = this.tab < tabs.length ? this.tab : 0;
+    final hidden = {if (app.profile!.kids) 'Infantil', if (!w) 'Buscar', if (!app.titles.any((t) => t.isShow)) 'Shows'};
+    final tabs = [for (final t in _all) if (!hidden.contains(t.$1)) t];
+    final tab = tabs.indexWhere((t) => t.$1 == this.tab).clamp(0, tabs.length);
     return PopScope(
       canPop: tab == 0,
-      onPopInvokedWithResult: (did, _) => did ? null : setState(() => this.tab = 0),
+      onPopInvokedWithResult: (did, _) => did ? null : setState(() => this.tab = 'Início'),
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: side(context),
@@ -62,7 +64,7 @@ class _ShellState extends State<Shell> {
                   scrollDirection: Axis.horizontal,
                   child: Row(children: [
                     for (var i = 0; i < tabs.length; i++)
-                      TextButton(onPressed: () => setState(() => this.tab = i), child: Text(tabs[i].$1, style: TextStyle(fontSize: 15, color: tab == i ? Colors.white : muted, fontWeight: tab == i ? FontWeight.w700 : FontWeight.w400))),
+                      TextButton(onPressed: () => setState(() => this.tab = tabs[i].$1), child: Text(tabs[i].$1, style: TextStyle(fontSize: 15, color: tab == i ? Colors.white : muted, fontWeight: tab == i ? FontWeight.w700 : FontWeight.w400))),
                   ]),
                 ),
               ),
@@ -86,9 +88,9 @@ class _ShellState extends State<Shell> {
           const CastBar(),
           if (!w)
             NavigationBar(
-                labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 11, overflow: TextOverflow.ellipsis)),
+                labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: tabs.length > 6 && MediaQuery.sizeOf(context).width < 400 ? 10 : 11, overflow: TextOverflow.ellipsis)),
                 selectedIndex: tab,
-                onDestinationSelected: (i) => setState(() => this.tab = i),
+                onDestinationSelected: (i) => setState(() => this.tab = tabs[i].$1),
                 destinations: [for (final t in tabs) NavigationDestination(icon: t.$1 == 'Baixados' ? const _DownloadsTabIcon() : Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$1 == 'Minha lista' ? 'Lista' : t.$1, tooltip: t.$1)]),
         ]),
       ),
@@ -252,7 +254,7 @@ class _HomeTabState extends State<HomeTab> {
         builder: (_, _) {
           final all = app.titles;
           if (all.isEmpty) return const _EmptyLibrary();
-          final cats = {for (final t in all) ...t.cats}.toList()..sort();
+          final cats = ({for (final t in all) ...t.cats}..remove('Shows')).toList()..sort();
           return RefreshIndicator(
             onRefresh: () async {
               await app.refreshAll();
@@ -268,7 +270,8 @@ class _HomeTabState extends State<HomeTab> {
               RowSection('Porque você gostou', app.recommended),
               for (final l in app.lists.values) RowSection(l.name, [for (final id in l.items) if (app.catalog[id] != null && all.contains(app.catalog[id])) app.catalog[id]!]),
               for (final c in cats) RowSection(c, [for (final t in all) if (t.cats.contains(c)) t]),
-              RowSection('Filmes', [for (final t in all) if (!t.isSeries) t]),
+              RowSection('Shows', [for (final t in all) if (t.isShow) t]),
+              RowSection('Filmes', [for (final t in all) if (Browse.movies.has(t)) t]),
               RowSection('Séries', [for (final t in all) if (t.isSeries) t]),
               for (final g in genresOf(all).take(10)) RowSection(g, [for (final t in all) if (t.genres.contains(g)) t]),
             ]),
@@ -418,7 +421,7 @@ class _Hero extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t.isSeries ? 'Série adicionada recentemente' : 'Filme adicionado recentemente', style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(t.isShow ? 'Show adicionado recentemente' : t.isSeries ? 'Série adicionada recentemente' : 'Filme adicionado recentemente', style: const TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
                 Text(t.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Bebas', fontSize: w ? 68 : 46, height: 1)),
                 const SizedBox(height: 8),
@@ -575,11 +578,12 @@ enum Sort { recent, name, year, rating }
 enum Browse {
   movies('Filmes', 'Nenhum filme por aqui.'),
   series('Séries', 'Nenhuma série por aqui.'),
+  shows('Shows', 'Aqui aparece tudo o que estiver em uma pasta chamada Shows.'),
   kids('Infantil', 'Aqui aparecem títulos de Família e Kids, e tudo o que estiver em uma pasta chamada Infantil.');
 
   final String title, empty;
   const Browse(this.title, this.empty);
-  bool has(Title t) => switch (this) { movies => !t.isSeries, series => t.isSeries, kids => t.forKids };
+  bool has(Title t) => switch (this) { movies => !t.isSeries && !t.isShow, shows => t.isShow, series => t.isSeries, kids => t.forKids };
 }
 
 class BrowseTab extends StatefulWidget {
@@ -600,9 +604,9 @@ class _BrowseTabState extends State<BrowseTab> {
           final all = [for (final t in app.titles) if (widget.kind.has(t)) t];
           final kids = widget.kind == Browse.kids;
           final cats = {for (final t in all) ...t.cats}.toList()..sort();
-          final sagas = widget.kind == Browse.series ? const <Saga>[] : Saga.of(all);
+          final sagas = widget.kind == Browse.series || widget.kind == Browse.shows ? const <Saga>[] : Saga.of(all);
           if (filter == _sagas && sagas.isEmpty) filter = null;
-          final options = {if (sagas.isNotEmpty) _sagas, if (kids) ...['Filmes', 'Séries'], ...cats, ...genresOf(all)}.where((o) => !kids || o != 'Infantil').toList();
+          final options = {if (sagas.isNotEmpty) _sagas, if (kids) ...['Filmes', 'Séries'], ...cats, ...genresOf(all)}.where((o) => kids ? o != 'Infantil' : o != 'Shows').toList();
           bool passes(Title t) => switch (filter) {
                 null => true,
                 'Filmes' when kids => !t.isSeries,
@@ -671,7 +675,7 @@ class _SearchTabState extends State<SearchTab> {
               ? app.titles
               : [
                   for (final t in app.titles)
-                    if (words.every(normalize('${t.name} ${t.originalName} ${t.genres.join(' ')} ${t.cast.join(' ')} ${t.year}').contains)) t
+                    if (words.every(normalize('${t.name} ${t.originalName} ${t.genres.join(' ')} ${t.cast.join(' ')} ${t.year}${t.isShow ? ' shows' : ''}').contains)) t
                 ];
           return Column(children: [
             Padding(

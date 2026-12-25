@@ -6,7 +6,8 @@ G={28:'Ação',18:'Drama',878:'Ficção científica',35:'Comédia',16:'Animaçã
 M={1:('Cidade de Vidro','Glass City','2021-05-01',[18,80],8.4,130,'tt0000001'),2:('Além da Órbita','Beyond Orbit','2019-10-01',[878,18],8.1,169,'tt0000002'),
 3:('O Último Trem','The Last Train','2010-07-16',[28,878],8.3,148,'tt0000003'),4:('Pequenos Gigantes','Little Giants','2018-06-10',[16,10751],7.9,98,'tt0000004'),
 5:('Noite em Recife','Night in Recife','2022-02-02',[35],7.0,101,'tt0000005'),6:('Mar Aberto','Open Sea','2015-01-01',[12,28],7.3,120,'tt0000006'),
-7:('Raposa e a Lua','Fox and the Moon','2020-01-01',[16,10751],8.0,88,'tt0000007'),8:('Código Sombra','Shadow Code','2023-01-01',[28,80],6.9,111,'tt0000008')}
+7:('Raposa e a Lua','Fox and the Moon','2020-01-01',[16,10751],8.0,88,'tt0000007'),8:('Código Sombra','Shadow Code','2023-01-01',[28,80],6.9,111,'tt0000008'),
+9:('Premonição 6: Laços de Sangue','Final Destination: Bloodlines','2025-05-14',[28],7.1,110,'tt0000009'),10:('Velozes e Furiosos','The Fast and the Furious','2001-06-22',[28,80],6.9,106,'tt0000010')}
 T={50:('Farol','Lighthouse','2017-12-01',[18,9648,10765],8.7,'tt0000050',{1:8,2:6}),51:('Rota 9','Route 9','2020-03-01',[10759,18],7.8,'tt0000051',{1:10}),52:('Oficina','The Workshop','2005-03-24',[35],8.5,'tt0000052',{1:6,2:22})}
 OV='Quando tudo parece perdido, uma escolha improvável muda o rumo de quem ficou. Uma história sobre coragem, memória e as pessoas que nos trazem de volta para casa.'
 LOG=[]
@@ -65,7 +66,7 @@ class H(BaseHTTPRequestHandler):
       id=unquote(p[16:])
       if not id:
         ps=re.findall(r"'([^']+)' in parents",q['q'])
-        return s.out(200,{'files':[{'id':i,'name':f[0],'parents':[f[1]],'mimeType':f[2],**({'size':str(os.path.getsize('media/'+f[3]))} if f[3] else {})} for i,f in FILES.items() if f[1] in ps]})
+        return s.out(200,{'files':[{'id':i,'name':f[0],'parents':[f[1]],'mimeType':f[2],**({'size':str(os.path.getsize('media/'+f[3]))} if f[3] else {}),**({'videoMediaMetadata':{'width':3840,'height':1600}} if i.startswith('uhd') else {})} for i,f in FILES.items() if f[1] in ps]})
       if id not in FILES: return s.out(404,{'error':{'message':'File not found'}})
       if q.get('alt')!='media': return s.out(200,{'id':id,'name':FILES[id][0]})
       data=open('media/'+FILES[id][3],'rb').read(); r=re.match(r'bytes=(\d+)-(\d*)',s.headers.get('range') or '')

@@ -138,6 +138,32 @@ void main() {
     await ctl({'add': [['ROOTFOLDER01', 'Acervo', 'x']]});
   }, skip: !on);
 
+  test('versões do mesmo filme: um título só, com a resolução de cada arquivo', () async {
+    await ctl({'add': [
+      ['uhd1', 'Premonição 6.mkv', 'dFILMES', 'a.mkv'], ['pre2', 'Premonição 6 IMAX 1080p Dublado.mp4', 'dFILMES', 'a.mp4'],
+      ['vf1', 'Velozes e Furiosos 1 (IMAX).mkv', 'dFILMES', 'a.mkv'], ['vf2', 'Velozes.e.Furiosos.2001.720p.mp4', 'dFILMES', 'a.mp4'],
+    ]});
+    await dono.syncLibrary();
+    expect(dono.lastSync, contains('2 novos'));
+    final p = dono.catalog['m9']!, v = dono.catalog['m10']!;
+    expect({for (final f in p.files) f.version}, {'4K', '1080p · IMAX · Dublado'});
+    expect({for (final f in v.files) f.version}, {'IMAX', '720p'});
+    await ana.refreshCatalog();
+    final t = PlayTarget(ana.catalog['m9']!, null, null);
+    expect(ana.versions(t).first.height, 1080, reason: '4K só quando a pessoa pede');
+    await ana.chooseVersion(t.title, t.files.firstWhere((f) => f.height == 2160));
+    expect([ana.versions(t).first.height, ana.versions(t, tv: true).first.height], [2160, 1080]);
+    // Origem fora do ar: abre a outra versão.
+    final (f, _) = await ana.openFirst([const FileRef('hd:nenhum', 'x', 'x.mp4', 1), ...ana.versions(t)]);
+    expect(f.id, 'uhd1');
+    await ctl({'clear': true});
+    await dono.syncLibrary();
+    expect(dono.lastSync, contains('nada mudou'));
+    await ctl({'rm': ['uhd1', 'pre2', 'vf1', 'vf2']});
+    await dono.syncLibrary();
+    expect(dono.titles.length, 11);
+  }, skip: !on);
+
   test('identificação manual: pesquisa por nome, por link do IMDb e escolha', () async {
     final t = dono.titles.firstWhere((x) => !x.identified);
     expect(dono.unidentified.single.id, t.id);
@@ -318,6 +344,7 @@ void main() {
     await until(() => !dono.syncing && dono.lastSync.contains('HD:'));
     expect({for (final f in dono.catalog['m1']!.files) f.isDrive}, {true, false});
     expect(dono.catalog['t52']!.seasons, [1, 2]);
+    expect(dono.catalog['m1']!.files.firstWhere((f) => !f.isDrive).measured, greaterThan(0), reason: 'lida do próprio arquivo');
     await ana.refreshCatalog();
     final f = ana.catalog['m1']!.files.firstWhere((f) => !f.isDrive);
     final v = await ana.resolve(f);

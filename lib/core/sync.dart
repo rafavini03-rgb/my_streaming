@@ -7,6 +7,7 @@ import 'firebase.dart';
 import 'models.dart';
 import 'parser.dart';
 import 'tmdb.dart';
+import 'versions.dart';
 
 class SyncResult {
   int added = 0, updated = 0, removed = 0, failed = 0;
@@ -35,7 +36,12 @@ class CatalogSync {
   final Firestore db;
   final Tmdb tmdb;
   final void Function(String)? onStatus;
-  CatalogSync(this.db, this.tmdb, {this.onStatus});
+
+  /// Lê a resolução de um arquivo que a origem não informou.
+  final Future<int> Function(String id)? probe;
+  CatalogSync(this.db, this.tmdb, {this.onStatus, this.probe});
+
+  static final _unreadable = <String>{}; // não tenta de novo até reiniciar
 
   static const _day = 86400000;
 
@@ -60,14 +66,14 @@ class CatalogSync {
         for (final s in subs[dirOf(f.path)] ?? const <ScannedFile>[])
           if (baseOf(s.path).toLowerCase().startsWith(stem.toLowerCase()))
             SubRef(s.id, baseOf(s.path), subtitleLang(baseOf(s.path), stem))
-      ]);
+      ], f.quality, editionIn('${baseOf(dirOf(f.path))} $name'));
       (groups[p.key] ??= TitleGroup(p)).files.add((p, ref));
     }
     return groups;
   }
 
   /// Pastas de primeiro nível com dois ou mais títulos viram catálogos. A
-  /// infantil vale com um só, porque decide o que os perfis infantis veem.
+  /// infantil e a de shows valem com um só, porque têm uma aba própria.
   static Set<String> categories(Iterable<TitleGroup> groups) {
     final count = <String, int>{};
     for (final g in groups) {
@@ -75,13 +81,15 @@ class CatalogSync {
         count[c] = (count[c] ?? 0) + 1;
       }
     }
-    return {for (final e in count.entries) if (e.value > 1 || e.key == 'Infantil') e.key};
+    return {for (final e in count.entries) if (e.value > 1 || e.key == 'Infantil' || e.key == 'Shows') e.key};
   }
 
   Future<SyncResult> run(String scope, List<ScannedFile> scanned, Map<String, Title> catalog,
       Map<String, String> overrides) async {
     final result = SyncResult();
     final groups = group(scope, scanned);
+    final before = {for (final t in catalog.values) if (!t.deleted) for (final f in t.allFiles) if (f.scope == scope) f.id: (t, f)};
+    await _measure(groups.values, before);
     final cats = categories(groups.values);
     final now = DateTime.now().millisecondsSinceEpoch;
     final byKey = {for (final t in catalog.values) if (!t.deleted) for (final k in t.keys) k: t.id};
@@ -96,7 +104,11 @@ class CatalogSync {
       final g = e.value;
       final forced = overrides[e.key];
       final knownId = byKey[e.key];
-      final known = knownId == null ? null : catalog[knownId];
+      // Arquivo que já estava em um título, mas cujo nome agora é lido de outro
+      // jeito: a identificação antiga, talvez feita à mão, continua valendo.
+      final was = before[g.files.first.$2.id];
+      final same = was != null && was.$1.identified && was.$2.name == g.files.first.$2.name ? was.$1 : null;
+      final known = knownId == null ? same : catalog[knownId];
       String id;
       bool tv;
       final retry = known != null && !known.identified && now - known.metaAt > _day;
@@ -150,6 +162,24 @@ class CatalogSync {
       }
     }
     return result;
+  }
+
+  /// Completa a resolução com o que já se sabia, com a leitura do arquivo ou,
+  /// por último, com o nome da pasta.
+  Future<void> _measure(Iterable<TitleGroup> groups, Map<String, (Title, FileRef)> before) async {
+    for (final g in groups) {
+      for (final (i, (p, f)) in g.files.indexed) {
+        if (f.measured > 0) continue;
+        final old = before[f.id]?.$2;
+        var q = old != null && old.size == f.size ? old.measured : 0;
+        final tag = '${f.id}:${f.size}';
+        if (q == 0 && probe != null && !_unreadable.contains(tag)) {
+          q = await probe!(f.id);
+          if (q == 0) _unreadable.add(tag);
+        }
+        if (q > 0) g.files[i] = (p, f.withQuality(q));
+      }
+    }
   }
 
   static void _strip(Title t, String scope) {

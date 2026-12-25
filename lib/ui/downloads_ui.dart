@@ -5,21 +5,9 @@ import '../core/downloads.dart';
 import '../core/models.dart';
 import '../native.dart';
 import 'auth_pages.dart' show confirm;
-import 'cast_ui.dart' show pickFile;
 import 'player.dart';
 import 'theme.dart';
-
-String gb(int bytes) => bytes >= 1 << 30
-    ? '${(bytes / (1 << 30)).toStringAsFixed(1).replaceAll('.', ',')} GB'
-    : '${(bytes / (1 << 20)).round()} MB';
-
-/// Para guardar, 4K só se for a única opção: ocupa muito espaço.
-FileRef _pickForDevice(List<FileRef> files) {
-  final small = [for (final f in files) if (f.quality != '2160p') f];
-  final from = small.isEmpty ? files : small;
-  int q(FileRef f) => int.tryParse(f.quality.replaceAll('p', '')) ?? 700;
-  return from.reduce((a, b) => q(b) > q(a) ? b : a);
-}
+import 'versions_ui.dart';
 
 /// Pergunta antes de gastar dados móveis. Nulo: a pessoa desistiu.
 Future<bool?> _askMobile(BuildContext context, int size) async {
@@ -37,8 +25,9 @@ Future<bool?> _askMobile(BuildContext context, int size) async {
 }
 
 Future<void> _downloadOne(BuildContext context, Title t, Episode? e) async {
-  final files = e?.files ?? t.files;
-  final f = files.length == 1 ? files.first : await pickFile(context, files);
+  final target = PlayTarget(t, e, null);
+  final files = target.files;
+  final f = files.length == 1 ? files.first : await pickVersion(context, target, title: 'Baixar qual versão?');
   if (f == null || !context.mounted) return;
   final mobile = await _askMobile(context, f.size);
   if (mobile == null) return;
@@ -46,7 +35,7 @@ Future<void> _downloadOne(BuildContext context, Title t, Episode? e) async {
 }
 
 Future<void> downloadMany(BuildContext context, Title t, List<Episode> episodes) async {
-  final todo = [for (final e in episodes) if (e.files.isNotEmpty && app.downloads.find(t.id, e.key) == null) (e, _pickForDevice(e.files))];
+  final todo = [for (final e in episodes) if (e.files.isNotEmpty && app.downloads.find(t.id, e.key) == null) (e, app.versions(PlayTarget(t, e, null)).first)];
   if (todo.isEmpty) return toast(context, 'Esta temporada já está nos downloads.');
   final size = todo.fold(0, (a, x) => a + x.$2.size);
   if (!await confirm(context, 'Baixar ${todo.length == 1 ? '1 episódio' : '${todo.length} episódios'}?', 'Vai ocupar ${gb(size)} neste aparelho por 30 dias.', 'Baixar') || !context.mounted) return;
@@ -156,6 +145,8 @@ class DownloadFolder {
     final sagas = Saga.of([for (final d in films) title(d)]);
     final inSaga = {for (final s in sagas) for (final t in s.films) t.id};
     final loose = [for (final d in films) if (!inSaga.contains(d.titleId)) d]..sort((a, b) => a.label.compareTo(b.label));
+    final shows = [for (final d in loose) if (title(d).isShow) d];
+    loose.removeWhere(shows.contains);
     final folders = [
       for (final e in series.entries)
         DownloadFolder('t${e.key}', title(e.value.first).name, Icons.tv_outlined, e.value..sort((a, b) {
@@ -164,7 +155,7 @@ class DownloadFolder {
             })),
       for (final s in sagas) DownloadFolder('g${s.id}', s.name, Icons.movie_filter_outlined, [for (final t in s.films) films.firstWhere((d) => d.titleId == t.id)]),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return [if (loose.isNotEmpty) DownloadFolder('m', 'Filmes', Icons.movie_outlined, loose), ...folders];
+    return [if (loose.isNotEmpty) DownloadFolder('m', 'Filmes', Icons.movie_outlined, loose), if (shows.isNotEmpty) DownloadFolder('w', 'Shows', Icons.music_note_outlined, shows), ...folders];
   }
 }
 
@@ -210,7 +201,7 @@ class DownloadsTab extends StatelessWidget {
   Widget _folder(BuildContext context, DownloadFolder f, {required bool open}) {
     final n = f.items.length;
     final seasons = f.seasons;
-    final what = seasons.isEmpty ? (n == 1 ? '1 filme' : '$n filmes') : _episodes(n);
+    final what = f.key == 'w' ? (n == 1 ? '1 show' : '$n shows') : seasons.isEmpty ? (n == 1 ? '1 filme' : '$n filmes') : _episodes(n);
     return ExpansionTile(
       key: PageStorageKey('pasta-${f.key}'),
       initiallyExpanded: open,

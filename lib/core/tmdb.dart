@@ -62,7 +62,13 @@ class Tmdb {
     final yearKey = p.isEpisode ? 'first_air_date_year' : 'year';
     var results = (await _get('search/$kind', {'query': p.title, if (p.year != null) yearKey: '${p.year}'}))['results'] as List;
     if (results.isEmpty && p.year != null) results = (await _get('search/$kind', {'query': p.title}))['results'] as List;
-    final id = pick(results, p);
+    var id = pick(results, p);
+    // "Velozes e Furiosos 1": o primeiro filme quase nunca tem o número no nome.
+    final first = RegExp(r'^(.+?)\s+(?:1|I)$').firstMatch(p.title)?.group(1);
+    if (id == null && first != null && !p.isEpisode) {
+      final q = ParsedFile(first, year: p.year);
+      id = pick((await _get('search/$kind', {'query': first, if (p.year != null) yearKey: '${p.year}'}))['results'] as List, q, exact: true);
+    }
     return id == null ? null : (p.isEpisode, id);
   }
 
@@ -112,7 +118,7 @@ class Tmdb {
     return hits.isEmpty && noYear != q ? run(noYear) : hits;
   }
 
-  static int? pick(List results, ParsedFile p) {
+  static int? pick(List results, ParsedFile p, {bool exact = false}) {
     final want = normalize(p.title);
     int? best;
     var bestScore = 0.0;
@@ -121,7 +127,12 @@ class Tmdb {
       var name = 0.0;
       for (final f in ['title', 'original_title', 'name', 'original_name']) {
         if (r[f] != null) {
-          final s = similarity(want, normalize('${r[f]}'));
+          final full = '${r[f]}';
+          var s = similarity(want, normalize(full));
+          // "Premonição 6" é "Premonição 6: Laços de Sangue".
+          final cut = full.indexOf(RegExp(r':|\s[-–]\s'));
+          if (cut > 0 && !exact && normalize(full.substring(0, cut)) == want && s < 0.9) s = 0.9;
+          if (exact && s < 1) s = 0;
           if (s > name) name = s;
         }
       }
@@ -134,7 +145,8 @@ class Tmdb {
         best = r['id'] as int;
       }
     }
-    return bestScore >= 0.6 ? best : null;
+    // Muitos shows não estão no TMDB: só vale um nome quase igual.
+    return bestScore >= (p.category == 'Shows' ? 0.85 : 0.6) ? best : null;
   }
 
   static double similarity(String a, String b) {

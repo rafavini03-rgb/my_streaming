@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:meu_streaming/core/config.dart';
 import 'package:meu_streaming/core/drive.dart';
 import 'package:meu_streaming/core/models.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_streaming/core/downloads.dart';
 import 'package:meu_streaming/core/parser.dart';
 import 'package:meu_streaming/core/tmdb.dart';
+import 'package:meu_streaming/core/versions.dart';
 import 'package:meu_streaming/ui/downloads_ui.dart';
 
 void main() {
@@ -36,6 +39,75 @@ void main() {
   check('The.Office.US.T02E10.Dual.mkv', 'The Office US', s: 2, e: 10);
   check('Séries/The Last of Us (2023)/Season 1/The.Last.of.Us.S01E03.1080p.mkv', 'The Last of Us', y: 2023, s: 1, e: 3);
   check('Séries/Dark/Especiais/S00E01.mkv', 'Dark', s: 0, e: 1);
+
+  // Versões do mesmo filme: o nome fica igual, para virarem um título só.
+  for (final n in ['Premonição 6 4K.mkv', 'Premonição 6 (IMAX).mkv', 'IMAX - Premonição 6.mkv', '4K Premonição 6 Dual Áudio.mkv',
+      'Premonição.6.IMAX.2160p.HDR.mkv', 'Premonição 6 Full HD.mp4', 'Premonição 6 Versão Estendida.mkv', 'Premonição 6/IMAX 4K.mkv', 'Premonição 6/1080p.mkv']) {
+    test(n, () => expect(parsePath(n)!.key, 'mv:premonicao 6:'));
+  }
+  check('Velozes e Furiosos 1 IMAX 2001 1080p.mkv', 'Velozes e Furiosos 1', y: 2001);
+  check('4K/Duna (2021).mkv', 'Duna', y: 2021, cat: '4K');
+
+  test('resolução e versão pelo nome', () {
+    FileRef f(String n, [int q = 0]) => FileRef('drive', n, n, 1, const [], q);
+    expect(f('Filme.IMAX.2160p.HDR10.mkv').version, '4K · IMAX · HDR');
+    expect(f('Filme 4K Dual Áudio.mkv').version, '4K · Dual áudio');
+    expect(f('Filme UHD.mkv').version, '4K');
+    expect(f('Filme - Versão do Diretor.mkv').version, 'Versão do diretor');
+    expect(f('Filme.mkv').version, 'MKV');
+    expect(f('Filme 4K.mkv', 1080).version, '1080p', reason: 'vale o que está no vídeo');
+    expect([qualityOf(3840, 1600), qualityOf(1920, 800), qualityOf(1280, 536), qualityOf(720, 480), qualityOf(1440, 1080), qualityOf(0, 0)], [2160, 1080, 720, 480, 1080, 0]);
+  });
+
+  test('ordem automática das versões', () {
+    FileRef f(String n) => FileRef('drive', n, n, 1);
+    final files = [f('a 2160p.mkv'), f('a 3D 1080p.mkv'), f('a 480p.mp4'), f('a 1080p.mkv'), f('a 720p.mkv')];
+    expect([for (final x in rankFiles(files)) x.name], ['a 1080p.mkv', 'a 720p.mkv', 'a 2160p.mkv', 'a 480p.mp4', 'a 3D 1080p.mkv']);
+    expect(rankFiles(files, tv: true).first.name, 'a 480p.mp4');
+    expect(byQuality(files).first.name, 'a 2160p.mkv');
+  });
+
+  test('nome incompleto no TMDB: subtítulo e número do primeiro filme', () {
+    final r = [{'id': 1, 'title': 'Premonição 5'}, {'id': 2, 'title': 'Premonição 6: Laços de Sangue'}];
+    expect(Tmdb.pick(r, const ParsedFile('Premonição 6')), 2);
+    final v = [{'id': 3, 'title': 'Velozes e Furiosos: Desafio em Tóquio'}, {'id': 4, 'title': 'Velozes e Furiosos'}];
+    expect(Tmdb.pick(v, const ParsedFile('Velozes e Furiosos')), 4);
+    expect(Tmdb.pick([v.first], const ParsedFile('Velozes e Furiosos'), exact: true), isNull);
+  });
+
+  test('resolução lida do arquivo', () async {
+    // Cabeçalhos mínimos: MP4 com a faixa no fim e MKV com 3840x1600.
+    List<int> u32(int v) => [v >> 24 & 255, v >> 16 & 255, v >> 8 & 255, v & 255];
+    List<int> box(String t, List<int> b) => [...u32(b.length + 8), ...t.codeUnits, ...b];
+    List<int> trak(int w, int h) => box('trak', box('tkhd', [...List.filled(76, 0), ...u32(w << 16), ...u32(h << 16)]));
+    final dir = Directory.systemTemp.createTempSync('versoes');
+    File put(String n, List<int> b) => File('${dir.path}/$n')..writeAsBytesSync(b);
+    final mp4 = put('a.mp4', [...box('ftyp', List.filled(16, 0)), ...box('mdat', List.filled(5000, 9)), ...box('moov', [...box('mvhd', List.filled(100, 0)), ...trak(0, 0), ...trak(1920, 800)])]);
+    expect(await probeQuality(mp4), 1080);
+    final video = [0xE0, 0x88, 0xB0, 0x82, 0x0F, 0x00, 0xBA, 0x82, 0x06, 0x40];
+    final tracks = [0x16, 0x54, 0xAE, 0x6B, 0x80 | (video.length + 2), 0xAE, 0x80 | video.length, ...video];
+    final mkv = put('a.mkv', [0x1A, 0x45, 0xDF, 0xA3, 0x84, 1, 2, 3, 4, 0x18, 0x53, 0x80, 0x67, 0x01, 255, 255, 255, 255, 255, 255, 255, 0xEC, 0x83, 0, 0, 0, ...tracks, ...List.filled(20, 0)]);
+    expect(await probeQuality(mkv), 2160);
+    expect(await probeQuality(put('b.mkv', mkv.readAsBytesSync().sublist(0, 32))), 0);
+    expect(await probeQuality(put('c.mp4', List.filled(100, 0))), 0);
+    expect(await probeQuality(put('d.mp4', [])), 0);
+    dir.deleteSync(recursive: true);
+  });
+
+  check('Shows/Coldplay - Live in Buenos Aires (2022) 1080p.mkv', 'Coldplay - Live in Buenos Aires', y: 2022, cat: 'Shows');
+  check('Shows/Rock in Rio 2019 - Iron Maiden.mp4', 'Rock in Rio 2019 - Iron Maiden', cat: 'Shows');
+  check('Música/Shows/Ivete Sangalo DVD Ao Vivo no Maracanã 4K.mp4', 'Ivete Sangalo DVD Ao Vivo no Maracanã', cat: 'Shows');
+  check('Shows/Zezé e Luciano e 20 anos.mp4', 'Zezé e Luciano e 20 anos', cat: 'Shows');
+  check('Shows/Friends/S01E02.mkv', 'Friends', s: 1, e: 2);
+
+  test('shows: pela pasta, ou pelo TMDB quando é ao vivo', () {
+    Title t(String n, List<String> g) => Title('m1', false, name: n, genres: g);
+    expect((Title('x1', false)..cats = ['Shows']).isShow, isTrue);
+    expect(t('Taylor Swift: The Eras Tour', ['Música', 'Documentário']).isShow, isTrue);
+    expect(t('O Rei do Show', ['Música', 'Drama']).isShow, isFalse);
+    expect(t('Ao Vivo', ['Drama']).isShow, isFalse);
+    expect(Tmdb.pick([{'id': 1, 'title': 'Queen: Rock Montreal'}], const ParsedFile('Queen - Rock in Rio', category: 'Shows')), isNull);
+  });
 
   test('trailer é ignorado', () => expect(parsePath('Filmes/Trailer.mkv'), isNull));
   test('chave ignora acentos', () => expect(parsePath('Família.S01E01.mkv')!.key, parsePath('familia 1x02.mkv')!.key));

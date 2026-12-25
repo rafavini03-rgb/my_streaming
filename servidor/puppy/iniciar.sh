@@ -142,7 +142,22 @@ vivo() {
   grep -qs -- "$nome" "/proc/$(cat "$run/$1.pid")/cmdline"
 }
 
+# Guarda o endereço público dos vídeos, que o servidor anuncia para o app. Ele
+# muda se o notebook trocar de nome no Tailscale.
+endereco() {
+  ts="$base/tailscale/tailscale --socket=$run/tailscaled.sock"
+  estado=$($ts status --json --peers=false 2>/dev/null) || return 0
+  publico=$($ts funnel status --json 2>/dev/null) || return 0
+  url=
+  if echo "$publico" | grep -q '"AllowFunnel"'; then
+    nome=$(echo "$estado" | sed -n 's/^ *"DNSName": "\(.*\)\.",*$/\1/p' | head -1)
+    url=${nome:+https://$nome}
+  fi
+  [ "$url" = "$(cat "$run/fora.txt" 2>/dev/null)" ] || echo "$url" > "$run/fora.txt"
+}
+
 vigiar() {
+  volta=0
   while true; do
     abrir -p tcp --dport 8787
     # Quem recebe o convite do Tailscale só alcança os vídeos.
@@ -174,9 +189,11 @@ vigiar() {
     fi
     vivo smbd || smbd -D -s "$priv/smb.conf"
     if [ ! -e "$run/pausa" ] && ! vivo servidor; then
-      runuser -u filmes -- env MS_DATA="$dados" MS_CONF="$base/pastas.conf" MS_PORTA=8787 "$base/servidor" servir >>"$run/servidor.log" 2>&1 &
+      runuser -u filmes -- env MS_DATA="$dados" MS_CONF="$base/pastas.conf" MS_PORTA=8787 MS_FORA="$run/fora.txt" "$base/servidor" servir >>"$run/servidor.log" 2>&1 &
       echo $! > "$run/servidor.pid"
     fi
+    [ $((volta % 30)) != 3 ] || endereco
+    volta=$((volta + 1))
     sleep 10
   done
 }
@@ -202,6 +219,7 @@ case $1 in
   vigiar)
     echo $$ > "$run/vigia.pid"
     vigiar ;;
+  endereco) endereco ;;
   ligado) vivo vigia && echo sim ;;
   preparar) preparar || exit 1 ;;
   discos) discos || exit 1 ;;

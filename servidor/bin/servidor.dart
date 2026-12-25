@@ -20,7 +20,7 @@ import '../../lib/core/sync.dart';
 import '../../lib/core/tmdb.dart';
 import 'tela.dart';
 
-const version = '1.1.4';
+const version = '1.2.0';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');
@@ -51,6 +51,8 @@ Future<void> _run(List<String> args) async {
       await Tela(Directory(args[1]), args[2], () => _read('tela.json')).start(8788);
     case 'senha-tela':
       _write('tela.json', newPassword(stdin.readLineSync(encoding: utf8)!));
+    case 'medir':
+      exit(await medir());
     case 'versao':
       stdout.writeln(version);
     default:
@@ -173,18 +175,18 @@ Future<int> status() async {
   final seen = DateTime.fromMillisecondsSinceEpoch(s['seen'] as int? ?? 0);
   final alive = DateTime.now().difference(seen) < _tick * 3;
   final urls = [for (final u in s['urls'] as List? ?? const []) '$u'];
-  final away = urls.where(isTailscale).toList();
+  final away = [_awayUrl(), ...urls.where(isTailscale)].nonNulls.toList();
   stdout.writeln('Meu Streaming, servidor $version');
   stdout.writeln('Serviço:       ${alive ? 'ligado' : 'parado (veja com: ${_env['MS_LOG'] == null ? 'journalctl -u meu-streaming -n 30' : 'tail ${_env['MS_LOG']}'})'}');
   stdout.writeln('Conta:         ${account['refreshToken'] == null ? 'falta entrar, com: meu-streaming entrar' : account['email']}');
-  var home = urls.where((u) => !isTailscale(u)).firstOrNull;
+  var home = urls.where((u) => u.startsWith('http://') && !isTailscale(u)).firstOrNull;
   if (home == null) {
     // O serviço ainda não anunciou o endereço, mas a rede pode estar funcionando.
     final ip = (await LocalServer.addresses()).where((ip) => !isTailscale('http://$ip')).firstOrNull;
     home = ip == null ? 'sem rede' : '$ip (a rede funciona, falta o servidor ligar)';
   }
   stdout.writeln('Em casa:       $home');
-  stdout.writeln('Fora de casa:  ${away.firstOrNull ?? 'Tailscale desligado'}');
+  stdout.writeln('Fora de casa:  ${away.firstOrNull ?? 'desligado. Para ligar: meu-streaming fora'}');
   stdout.writeln('No acervo:     ${s['titles'] == 1 ? '1 título' : '${s['titles'] ?? 0} títulos'} deste computador');
   stdout.writeln('Situação:      ${s['note'] ?? 'ainda sem informação'}');
   for (final f in folders()) {
@@ -193,6 +195,67 @@ Future<int> status() async {
     stdout.writeln('Pasta:         $f ($free)');
   }
   return alive && s['ok'] == true ? 0 : 1;
+}
+
+/// Endereço público do Tailscale Funnel, escrito por quem cuida do Tailscale.
+String? _awayUrl() {
+  try {
+    final u = File(_env['MS_FORA'] ?? p.join(_dir.path, 'fora.txt')).readAsStringSync().trim();
+    return u.startsWith('https://') ? u : null;
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// Baixa um vídeo deste computador pelo endereço público, para saber quantas
+/// pessoas o caminho aguenta.
+Future<int> medir() async {
+  final base = _awayUrl(), token = _read('conta.json')['serverToken'] as String?;
+  if (base == null || token == null) {
+    stdout.writeln('Ligue antes o acesso de fora de casa, com: meu-streaming fora');
+    return 1;
+  }
+  final server = LocalServer(), roots = {for (final f in folders()) LocalServer.rootCode(f): f};
+  final films = [
+    for (final f in await LocalServer.scan(roots))
+      if (videoExts.contains(f.id.split('.').last.toLowerCase())) f
+  ]..sort((a, b) => b.size.compareTo(a.size));
+  if (films.isEmpty) {
+    stdout.writeln('Coloque um filme na pasta antes de medir.');
+    return 1;
+  }
+  stdout.writeln('Medindo por 20 segundos, como se 6 pessoas estivessem assistindo.');
+  final uri = Uri.parse(server.fileUrl(base, films.first.id, token, films.first.path));
+  final clock = Stopwatch()..start();
+  var bytes = 0;
+  const limit = Duration(seconds: 20);
+  Future<void> watch(HttpClient http) async {
+    while (clock.elapsed < limit) {
+      final r = await (await http.getUrl(uri)).close();
+      if (r.statusCode != 200) throw HttpException('resposta ${r.statusCode}');
+      await for (final part in r) {
+        bytes += part.length;
+        if (clock.elapsed >= limit) return;
+      }
+    }
+  }
+
+  final clients = [for (var i = 0; i < 6; i++) HttpClient()..connectionTimeout = const Duration(seconds: 15)];
+  // Uma conexão que cai não derruba a medida das outras.
+  Object? error;
+  final all = Future.wait([for (final c in clients) watch(c).catchError((Object e) => error = e)]);
+  await all.timeout(limit + const Duration(seconds: 5), onTimeout: () => const []);
+  for (final c in clients) {
+    c.close(force: true);
+  }
+  if (bytes == 0) {
+    stdout.writeln('Não consegui abrir $base. O endereço novo pode levar uns 10 minutos para funcionar.${error == null ? '' : ' ($error)'}');
+    return 1;
+  }
+  final mbps = bytes * 8 / 1e6 / (clock.elapsedMilliseconds / 1000);
+  stdout.writeln('Velocidade de fora de casa: ${mbps.toStringAsFixed(1)} Mbps no total, ou ${(mbps / 6).toStringAsFixed(1)} Mbps para cada uma de 6 telas.');
+  stdout.writeln('Um filme de 2 horas com 4 GB usa uns 5 Mbps.');
+  return 0;
 }
 
 /// O Tailscale usa a faixa 100.64.0.0/10.
@@ -279,6 +342,8 @@ class Servidor {
     await connect(account);
     server.roots = {for (final f in folders()) LocalServer.rootCode(f): f};
     server.token = account['serverToken'] as String;
+    final oldUntil = DateTime.fromMillisecondsSinceEpoch(account['oldUntil'] as int? ?? 0);
+    server.oldToken = DateTime.now().isBefore(oldUntil) ? account['oldToken'] as String : '';
     await server.start(); // antes da internet, para a casa continuar assistindo sem ela
     if (_port != null && server.port != _port) {
       // O firewall só abre esta porta. Em outra, o app não alcançaria os vídeos.
@@ -287,8 +352,9 @@ class Servidor {
     }
 
     final now = DateTime.now();
-    _urls = [for (final ip in await LocalServer.addresses()) 'http://$ip:${server.port}'];
+    _urls = [for (final ip in await LocalServer.addresses()) 'http://$ip:${server.port}', ?_awayUrl()];
     if (_urls.join() != _announced || now.difference(_announceAt) > const Duration(minutes: 5)) {
+      await _checkMembers(account);
       await db!.set('servers/${account['serverId']}', {
         'name': Platform.localHostname,
         'urls': _urls,
@@ -305,6 +371,25 @@ class Servidor {
     final sign = ([for (final f in files) '${f.id}:${f.size}']..sort()).join('\n');
     if (sign == _synced && now.isBefore(_syncAt)) return _status(_done);
     await _sync(files, sign);
+  }
+
+  /// Quem saiu da lista de contas ainda conhece o código dos vídeos, e com o
+  /// endereço público poderia continuar assistindo. Por isso o código muda. O
+  /// anterior vale por mais 6 horas, para não cortar um filme no meio.
+  Future<void> _checkMembers(Map<String, dynamic> account) async {
+    final now = [for (final d in await db!.list('members')) d.id]..sort();
+    final before = [for (final m in _read('contas.json')['contas'] as List? ?? const []) '$m'];
+    if (before.any((m) => !now.contains(m))) {
+      account
+        ..['oldToken'] = account['serverToken']
+        ..['oldUntil'] = DateTime.now().add(const Duration(hours: 6)).millisecondsSinceEpoch
+        ..['serverToken'] = randomToken();
+      _write('conta.json', account);
+      server.oldToken = server.token;
+      server.token = account['serverToken'] as String;
+      stdout.writeln('Uma conta saiu do acervo. Troquei o código dos vídeos.');
+    }
+    if (before.join() != now.join()) _write('contas.json', {'contas': now});
   }
 
   /// Deixa para depois os arquivos que ainda estão sendo copiados.

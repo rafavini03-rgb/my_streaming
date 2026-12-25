@@ -143,6 +143,28 @@ void main() {
     expect((await run('status')).$1, 0);
   }, skip: !on);
 
+  test('endereço público é anunciado, e o código muda quando uma conta sai', () async {
+    Future<Map<String, dynamic>> info() async => (await dono.db!.list('servers')).single.data;
+    await dono.addMember('saiu@teste.com');
+    final file = File('${dir.path}/fora.txt')..writeAsStringSync('https://note.exemplo.ts.net\n');
+    await Future.delayed(const Duration(seconds: 4));
+    final before = await info();
+    expect(before['urls'], contains('https://note.exemplo.ts.net'));
+    expect((await run('status')).$2, contains('Fora de casa:  https://note.exemplo.ts.net'));
+
+    await dono.removeMember('saiu@teste.com');
+    file.deleteSync();
+    await Future.delayed(const Duration(seconds: 4));
+    final after = await info();
+    expect(after['urls'], isNot(contains('https://note.exemplo.ts.net')));
+    expect(after['token'], isNot(before['token']));
+    final file1 = amigo.catalog['m1']!.files.single;
+    final old = (await amigo.resolve(file1)).url;
+    Future<int> get(Object? token) async =>
+        (await web.head(Uri.parse(old.replaceFirst(RegExp(r'(?<=/f/[^/]+/)[^/]+'), '$token')))).statusCode;
+    expect([await get(after['token']), await get(before['token']), await get('errado')], [200, 200, 403]);
+  }, skip: !on);
+
   test('sair tira só os filmes deste computador', () async {
     service!.kill();
     await service!.exitCode;

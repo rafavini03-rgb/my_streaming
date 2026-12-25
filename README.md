@@ -60,6 +60,10 @@ Segredos usados, em Settings > Secrets and variables > Actions:
 
 O Puppy sem sessão salva esquece tudo ao desligar. Por isso o instalador cria uma camada `ydrv_*.sfs` ao lado do sistema, só com o arquivo que liga o servidor.
 
+Em FAT, exFAT e NTFS os arquivos não guardam dono nem permissão. Ali, `iniciar.sh` monta `dados.img`, um arquivo ext4 de 64 MB, por cima de `dados` e `privado`, e o Samba grava na pasta Filmes como administrador se o usuário `filmes` não puder. FAT32 não aceita arquivos de 4 GB ou mais.
+
+**Fora de casa (só no Puppy):** `meu-streaming fora` instala o Tailscale no notebook e abre a porta 8787, só a dos vídeos, pelo Tailscale Funnel. Quem assiste não instala nada: `iniciar.sh` guarda o endereço público em `/run/meu-streaming/fora.txt` e o servidor o anuncia em `servers/{id}.urls`, junto com o de casa. Cada vídeo exige o `token` de `servers/{id}`, que só contas liberadas leem. Quando uma conta sai de `members`, o servidor troca o token em até 5 minutos, e o antigo vale por mais 6 horas para não cortar um filme no meio. `meu-streaming medir` mede a velocidade desse caminho, e `meu-streaming fora desligar` fecha o acesso.
+
 **Publicar:** suba `version` em `servidor/pubspec.yaml` e em `servidor/bin/servidor.dart` e envie para `main`, ou rode o workflow à mão marcando "Publicar". O pacote vai para a Release `servidor-vVERSÃO`, com um `.sha256`. `meu-streaming atualizar` baixa de lá, e `meu-streaming versao` mostra a instalada.
 
 ## Testes

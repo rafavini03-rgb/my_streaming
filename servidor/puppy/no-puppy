@@ -9,6 +9,8 @@ if [ ! -d /mnt/home/ ]; then
   mkdir -p "$d"
   mountpoint -q "$d" || case $DEV1FS in
     ntfs*) ntfs-3g "/dev/$PDEV1" "$d" ;;
+    # As mesmas opções do Puppy, para os acentos dos nomes saírem iguais.
+    vfat) busybox mount -t vfat -o noatime,shortname=mixed,quiet,utf8 "/dev/$PDEV1" "$d" ;;
     *) busybox mount -t "$DEV1FS" "/dev/$PDEV1" "$d" ;;
   esac || exit 1
   ln -sfn "$d" /mnt/home

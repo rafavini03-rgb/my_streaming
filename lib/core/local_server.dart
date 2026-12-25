@@ -56,6 +56,9 @@ class LocalServer {
   final Map<String, RelaySource> _relays = {};
   Map<String, String> roots = {}; // código da pasta -> caminho
   String token = '';
+
+  /// Código anterior, que ainda vale por um tempo depois de uma troca.
+  String oldToken = '';
   bool tvEnabled = false;
   final tv = TvPageState();
 
@@ -178,7 +181,7 @@ class LocalServer {
       if (head == 'ping') {
         res.write('meu-streaming');
       } else if (head == 'f' && seg.length >= 3) {
-        if (token.isEmpty || seg[2] != token) {
+        if (seg[2].isEmpty || (seg[2] != token && seg[2] != oldToken)) {
           res.statusCode = 403;
           return;
         }

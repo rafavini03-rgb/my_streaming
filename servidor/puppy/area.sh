@@ -2,7 +2,12 @@
 # Área de trabalho para usar pelo navegador do PC. É separada da que aparece no
 # HDMI, então funciona sem nenhum monitor ligado.
 # Uso: area.sh PASTA_DO_SERVIDOR SOQUETE
-export HOME=/root DISPLAY=:9 LANG="${LANG:-pt_BR.UTF-8}"
+export HOME=/root DISPLAY=:9
+# O sistema liga com LANG=C, e o idioma português pode não estar instalado. Os
+# dois trocam os acentos no terminal, então vale o primeiro idioma com UTF-8.
+idioma=$(locale -a 2>/dev/null | grep -i 'utf-*8$' | sort | awk '/^pt_BR/ { pt = $0 } { u = $0 } END { print pt ? pt : u }')
+export LANG="${idioma:-C.UTF-8}"
+unset LC_ALL
 export XDG_RUNTIME_DIR=/run/meu-streaming/xdg
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"

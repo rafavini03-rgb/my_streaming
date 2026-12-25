@@ -184,7 +184,8 @@ vigiar() {
 parar() { # $1: um dos processos
   vivo "$1" || return 0
   p=$(cat "$run/$1.pid")
-  pkill -P "$p" 2>/dev/null
+  # Os filhos do vigia param um a um. A tela fica: a atualização pode vir dela.
+  [ "$1" = vigia ] || pkill -P "$p" 2>/dev/null
   kill "$p" 2>/dev/null
   rm -f "$run/$1.pid"
 }

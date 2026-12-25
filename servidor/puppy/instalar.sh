@@ -27,14 +27,23 @@ livre=$(df -Pm /mnt/home/ | awk 'NR == 2 { print $4 }')
 [ "${livre:-0}" -ge 200 ] || erro "o disco só tem ${livre:-0} MB livres, e o servidor precisa de 200 MB."
 
 echo "1/4 Copiando o servidor para o disco"
-[ ! -x "$base/iniciar.sh" ] || ./iniciar.sh trocar
 mkdir -p "$base/dados" "$base/privado" "$filmes"
-install -m 755 ../servidor "$base/servidor.novo"
-mv -f "$base/servidor.novo" "$base/servidor"
-install -m 755 iniciar.sh meu-streaming area.sh dropbear Xvnc ../atualizar.sh "$base/"
+# Primeiro a cópia, que demora; depois a troca, que é rápida. O programa vai por
+# último: se algo parar no meio, a versão continua a antiga e atualizar repete.
+novo=$base/novo
+rm -rf "$novo"
+mkdir "$novo"
+install -m 755 ../servidor iniciar.sh meu-streaming area.sh dropbear Xvnc ../atualizar.sh "$novo/"
+cp -r tela "$novo/tela"
+chmod -R a+rX "$novo/tela"
+sync
+jatinha=
+[ ! -x "$base/iniciar.sh" ] || { jatinha=1; ./iniciar.sh trocar; }
 rm -rf "$base/tela"
-cp -r tela "$base/tela"
-chmod -R a+rX "$base/tela"
+for f in tela area.sh dropbear Xvnc atualizar.sh meu-streaming iniciar.sh servidor; do
+  mv -f "$novo/$f" "$base/$f"
+done
+rmdir "$novo"
 [ -e "$base/pastas.conf" ] || printf '# Pastas com filmes e séries, uma por linha.\n%s\n' "$filmes" > "$base/pastas.conf"
 
 "$base/iniciar.sh" discos
@@ -106,3 +115,4 @@ echo "Para usar só o terminal, abra o PowerShell e digite: ssh root@${ip:-ENDER
 [ "$tipo" != msdos ] || echo "Atenção: este disco é FAT32, que só aceita arquivos de até 4 GB cada."
 echo "A senha é a mesma em todos. Para ver se está tudo certo, rode: meu-streaming status"
 echo "Para assistir fora de casa, rode: meu-streaming fora"
+[ -z "$jatinha" ] || echo "Para a tela no navegador também ficar atualizada, rode: meu-streaming reiniciar"

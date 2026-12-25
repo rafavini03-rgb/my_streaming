@@ -36,7 +36,36 @@ fora() {
   echo "Pronto. O endereço fora de casa é $("$t/tailscale" --socket="$run/tailscaled.sock" ip -4)."
 }
 
+# O que o PC precisa encontrar neste notebook, para saber onde a conexão falha.
+acesso() {
+  porta() { # $1: nome  $2: porta  $3: a mesma em hexadecimal
+    if ! grep -qs ":$3 [0-9A-F:]* 0A " /proc/net/tcp /proc/net/tcp6; then
+      echo "$1 parado"
+    elif ! iptables -S INPUT 2>/dev/null | grep -q -- "--dport $2 -j ACCEPT"; then
+      echo "$1 fechado no firewall"
+    else
+      echo "$1 ok"
+    fi
+  }
+  echo "Pelo PC:       $(porta vídeos 8787 2253), $(porta tela 8788 2254), $(porta pasta 445 01BD), $(porta terminal 22 0016)"
+  rota=$(ip -4 route get 1.1.1.1 2>/dev/null | head -1)
+  placa=$(echo "$rota" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+  ip=$(echo "$rota" | sed -n 's/.* src \([^ ]*\).*/\1/p')
+  roteador=$(echo "$rota" | sed -n 's/.* via \([^ ]*\).*/\1/p')
+  if [ -z "$ip" ]; then
+    echo "Rede:          sem conexão. Confira o cabo de rede."
+    return
+  fi
+  meio=cabo
+  [ ! -e "/sys/class/net/$placa/wireless" ] || meio=Wi-Fi
+  echo "Rede:          $ip pelo $meio, roteador $roteador"
+  echo "Teste no PC:   abra http://$ip:8787/ping no navegador. Deve aparecer: meu-streaming"
+}
+
 case $1 in
+  # Se algo parou, liga de novo antes de mostrar a situação.
+  status|'')
+    [ "$("$base/iniciar.sh" ligado)" = sim ] || { echo "O servidor estava parado. Ligando de novo."; "$base/iniciar.sh" start; sleep 15; } ;;
   fora) fora; exit $? ;;
   atualizar) exec "$base/atualizar.sh" "$("$base/servidor" versao)" ;;
   desligar) echo "Desligando."; exec poweroff ;;
@@ -46,4 +75,5 @@ esac
 runuser -u filmes -- env MS_DATA="$base/dados" MS_CONF="$base/pastas.conf" MS_LOG="$run/servidor.log" "$base/servidor" "$@"
 r=$?
 [ "$1" != sair ] || "$base/iniciar.sh" continuar
+case $1 in status|'') acesso ;; esac
 exit $r

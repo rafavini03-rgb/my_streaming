@@ -20,11 +20,12 @@ import '../../lib/core/sync.dart';
 import '../../lib/core/tmdb.dart';
 import 'tela.dart';
 
-const version = '1.1.2';
+const version = '1.1.3';
 final _env = Platform.environment;
 final _dir = Directory(_env['MS_DATA'] ?? '/var/lib/meu-streaming');
 final _conf = File(_env['MS_CONF'] ?? '/etc/meu-streaming.conf');
 final _tick = Duration(seconds: int.parse(_env['MS_TICK'] ?? '60'));
+final _port = int.tryParse(_env['MS_PORTA'] ?? '');
 final _config = AppConfig.builtin ?? AppConfig.fromCode(_env['MS_CONFIG'] ?? '')!;
 
 Future<void> main(List<String> args) async {
@@ -279,6 +280,11 @@ class Servidor {
     server.roots = {for (final f in folders()) LocalServer.rootCode(f): f};
     server.token = account['serverToken'] as String;
     await server.start(); // antes da internet, para a casa continuar assistindo sem ela
+    if (_port != null && server.port != _port) {
+      // O firewall só abre esta porta. Em outra, o app não alcançaria os vídeos.
+      await server.stop();
+      return _status('A porta $_port está ocupada por outro programa. Reinicie o notebook.', ok: false);
+    }
 
     final now = DateTime.now();
     _urls = [for (final ip in await LocalServer.addresses()) 'http://$ip:${server.port}'];

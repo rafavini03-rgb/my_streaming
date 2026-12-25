@@ -127,7 +127,20 @@ abrir() { # o firewall do Puppy fecha tudo, e volta a fechar quando é refeito
   iptables -C INPUT "$@" -j ACCEPT 2>/dev/null || iptables -I INPUT "$@" -j ACCEPT
 }
 
-vivo() { [ -s "$run/$1.pid" ] && kill -0 "$(cat "$run/$1.pid")" 2>/dev/null; }
+# Com sessão salva, /run continua no disco depois de uma queda de energia. O
+# número guardado pode então ser de outro programa, por isso o nome é conferido.
+vivo() {
+  [ -s "$run/$1.pid" ] || return 1
+  case $1 in
+    vigia) nome=vigiar ;;
+    servidor) nome=servir ;;
+    ssh) nome=dropbear ;;
+    tela) nome=tela.sock ;;
+    area) nome=area.sh ;;
+    *) nome=$1 ;;
+  esac
+  grep -qs -- "$nome" "/proc/$(cat "$run/$1.pid")/cmdline"
+}
 
 vigiar() {
   while true; do
@@ -161,7 +174,7 @@ vigiar() {
     fi
     vivo smbd || smbd -D -s "$priv/smb.conf"
     if [ ! -e "$run/pausa" ] && ! vivo servidor; then
-      runuser -u filmes -- env MS_DATA="$dados" MS_CONF="$base/pastas.conf" "$base/servidor" servir >>"$run/servidor.log" 2>&1 &
+      runuser -u filmes -- env MS_DATA="$dados" MS_CONF="$base/pastas.conf" MS_PORTA=8787 "$base/servidor" servir >>"$run/servidor.log" 2>&1 &
       echo $! > "$run/servidor.pid"
     fi
     sleep 10
@@ -180,10 +193,15 @@ case $1 in
   start)
     preparar || exit 1
     vivo vigia && exit 0
+    rm -f "$run/pausa" # sobra de um comando interrompido
     cd / || exit 1
-    "$0" vigiar </dev/null >"$run/vigia.log" 2>&1 &
+    # setsid: sem ele, fechar a janela do instalador desligaria o servidor.
+    setsid "$0" vigiar </dev/null >"$run/vigia.log" 2>&1 &
     echo $! > "$run/vigia.pid" ;;
-  vigiar) vigiar ;;
+  vigiar)
+    echo $$ > "$run/vigia.pid"
+    vigiar ;;
+  ligado) vivo vigia && echo sim ;;
   preparar) preparar || exit 1 ;;
   discos) discos || exit 1 ;;
   testar) testar || exit 1 ;;

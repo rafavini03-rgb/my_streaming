@@ -10,13 +10,14 @@ class FileRef {
   final List<SubRef> subs;
   final int measured; // resolução lida do próprio vídeo; 0 se não foi possível
   final String? tags; // versão, pelo nome do arquivo e da pasta; nulo em catálogos antigos
-  const FileRef(this.scope, this.id, this.name, this.size, [this.subs = const [], this.measured = 0, this.tags]);
+  final String? age, folder; // classificação e coleção, pelos nomes e pastas
+  const FileRef(this.scope, this.id, this.name, this.size, [this.subs = const [], this.measured = 0, this.tags, this.age, this.folder]);
 
   factory FileRef.fromMap(Map m) => FileRef(m['k'] as String, m['id'] as String, m['n'] as String,
       (m['z'] as num?)?.toInt() ?? 0, [for (final s in m['subs'] as List? ?? const []) SubRef.fromMap(s as Map)],
-      (m['q'] as num?)?.toInt() ?? 0, m['v'] as String?);
+      (m['q'] as num?)?.toInt() ?? 0, m['v'] as String?, m['a'] as String?, m['c'] as String?);
   Map<String, dynamic> toMap() =>
-      {'k': scope, 'id': id, 'n': name, 'z': size, if (measured > 0) 'q': measured, 'v': ?tags, if (subs.isNotEmpty) 'subs': [for (final s in subs) s.toMap()]};
+      {'k': scope, 'id': id, 'n': name, 'z': size, if (measured > 0) 'q': measured, 'v': ?tags, 'a': ?age, 'c': ?folder, if (subs.isNotEmpty) 'subs': [for (final s in subs) s.toMap()]};
 
   bool get isDrive => scope == 'drive';
   String get ext => name.contains('.') ? name.split('.').last.toLowerCase() : '';
@@ -25,7 +26,7 @@ class FileRef {
   @override
   int get hashCode => Object.hash(scope, id);
 
-  FileRef withQuality(int q) => FileRef(scope, id, name, size, subs, q, tags);
+  FileRef withQuality(int q) => FileRef(scope, id, name, size, subs, q, tags, age, folder);
 
   /// 2160, 1080, 720… ou 0 quando não dá para saber.
   int get height => measured > 0 ? measured : qualityIn(name);
@@ -55,15 +56,18 @@ class Episode {
   String name, overview;
   String? still, airDate;
   int runtime;
+  int? last; // último episódio, quando o arquivo tem mais de um
   List<FileRef> files;
   Episode(this.s, this.e,
-      {this.name = '', this.overview = '', this.still, this.airDate, this.runtime = 0, this.files = const []});
+      {this.last, this.name = '', this.overview = '', this.still, this.airDate, this.runtime = 0, this.files = const []});
 
   static String keyOf(int s, int e) => 's${s}e$e';
   String get key => keyOf(s, e);
-  String get title => name.isEmpty ? 'Episódio $e' : name;
+  String get number => last == null ? '$e' : '$e-$last';
+  String get title => name.isEmpty ? 'Episódio $number' : name;
 
   factory Episode.fromMap(Map m) => Episode((m['s'] as num).toInt(), (m['e'] as num).toInt(),
+      last: (m['l'] as num?)?.toInt(),
       name: m['n'] as String? ?? '',
       overview: m['o'] as String? ?? '',
       still: m['i'] as String?,
@@ -71,7 +75,7 @@ class Episode {
       runtime: (m['r'] as num?)?.toInt() ?? 0,
       files: [for (final f in m['f'] as List? ?? const []) FileRef.fromMap(f as Map)]);
   Map<String, dynamic> toMap() => {
-        's': s, 'e': e, 'n': name, 'o': overview, 'i': still, 'd': airDate, 'r': runtime,
+        's': s, 'e': e, 'n': name, 'o': overview, 'i': still, 'd': airDate, 'r': runtime, 'l': ?last,
         'f': [for (final f in files) f.toMap()],
       };
 }
@@ -84,6 +88,7 @@ class Title {
   String? imdbId, poster, backdrop;
   int? sagaId; // coleção no TMDB; 0 é nenhuma, nulo é ainda não consultada
   String? saga, sagaPoster;
+  String? rated; // classificação no TMDB; vazia é sem informação, nulo é ainda não consultada
   String date; // lançamento, aaaa-mm-dd
   List<String> genres, cast, cats, keys;
   double rating;
@@ -96,7 +101,7 @@ class Title {
   String at, updateTime;
 
   Title(this.id, this.isSeries,
-      {this.name = '', this.originalName = '', this.overview = '', this.year, this.tmdbId, this.imdbId, this.poster, this.sagaId, this.saga, this.sagaPoster, this.date = '',
+      {this.name = '', this.originalName = '', this.overview = '', this.year, this.tmdbId, this.imdbId, this.poster, this.sagaId, this.saga, this.sagaPoster, this.rated, this.date = '',
       this.backdrop, this.genres = const [], this.cast = const [], this.cats = const [], this.keys = const [],
       this.rating = 0, this.runtime = 0, this.addedAt = 0, this.metaAt = 0, this.deleted = false,
       this.files = const [], this.episodes = const [], this.at = '', this.updateTime = ''});
@@ -117,6 +122,7 @@ class Title {
       sagaId: (m['sg'] as num?)?.toInt(),
       saga: m['sgn'] as String?,
       sagaPoster: m['sgp'] as String?,
+      rated: m['age'] as String?,
       date: m['date'] as String? ?? '',
       genres: _strings(m['genres']),
       cast: _strings(m['cast']),
@@ -136,10 +142,16 @@ class Title {
         'tv': isSeries, 'name': name, 'orig': originalName, 'ov': overview, 'year': year, 'tmdb': tmdbId,
         'imdb': imdbId, 'poster': poster, 'back': backdrop, 'genres': genres, 'cast': cast, 'cats': cats,
         'keys': keys, 'rating': rating, 'rt': runtime, 'added': addedAt, 'meta': metaAt, 'del': deleted,
-        'sg': sagaId, 'sgn': saga, 'sgp': sagaPoster, 'date': date,
+        'sg': sagaId, 'sgn': saga, 'sgp': sagaPoster, 'date': date, 'age': rated,
         'files': [for (final f in files) f.toMap()],
         'eps': [for (final e in episodes) e.toMap()],
       };
+
+  /// Classificação indicativa: a escrita no arquivo ou na pasta vale primeiro.
+  String get age => allFiles.map((f) => f.age).nonNulls.firstOrNull ?? rated ?? '';
+
+  /// Coleção pela pasta, a mais detalhada entre os arquivos.
+  String? get folder => files.map((f) => f.folder).nonNulls.fold(null, (a, b) => a == null || b.length > a.length ? b : a);
 
   Iterable<FileRef> get allFiles => isSeries ? episodes.expand((e) => e.files) : files;
   List<int> get seasons => ({for (final e in episodes) e.s}.toList()..sort());
@@ -164,25 +176,96 @@ class Title {
   bool get forKids => cats.contains('Infantil') || genres.any((g) => const {'Família', 'Kids', 'Infantil'}.contains(g));
 }
 
-/// Filmes da mesma coleção, na ordem de lançamento.
+/// Filmes da mesma coleção, na ordem de lançamento. A coleção vem da pasta em
+/// que os filmes estão ou, sem pasta, do TMDB.
 class Saga {
-  final int id;
+  final String id, name;
   final List<Title> films;
-  Saga(this.id, this.films);
-  String get name => films.first.saga!;
-  String? get poster => films.map((t) => t.sagaPoster).nonNulls.firstOrNull ?? films.first.poster;
+  final List<Saga> parts; // coleções dentro desta: "Marvel" tem "Homem Aranha"
+  Saga(this.id, this.name, this.films, [this.parts = const []]);
+
+  /// A capa da coleção no TMDB só serve se a maior parte dos filmes for dela.
+  String? get poster {
+    final of = [for (final t in films) ?t.sagaPoster];
+    return of.where((p) => of.where((x) => x == p).length * 2 > films.length).firstOrNull ?? films.map((t) => t.poster).nonNulls.firstOrNull;
+  }
 
   /// Agrupa os filmes; um filme sozinho ainda não forma uma saga.
   static List<Saga> of(Iterable<Title> titles) {
-    final by = <int, List<Title>>{};
-    for (final t in titles) {
-      if (!t.isSeries && (t.sagaId ?? 0) > 0 && t.saga != null) (by[t.sagaId!] ??= []).add(t);
+    final films = [for (final t in titles) if (!t.isSeries && !t.isShow) t];
+    // Caminho da pasta de cada filme, sem diferença de acentos e maiúsculas.
+    final path = <Title, List<String>>{}, names = <String, String>{};
+    for (final t in films) {
+      final dirs = t.folder?.split('/');
+      if (dirs == null) continue;
+      path[t] = [for (final d in dirs) normalize(d)];
+      for (var i = 0; i < dirs.length; i++) {
+        names.putIfAbsent(path[t]!.take(i + 1).join('/'), () => dirs[i]);
+      }
     }
+
+    final byTmdb = <int, List<Title>>{};
+    for (final t in films) {
+      if ((t.sagaId ?? 0) > 0 && t.saga != null) (byTmdb[t.sagaId!] ??= []).add(t);
+    }
+    final loose = <Saga>[];
+    for (final e in byTmdb.entries) {
+      // Parte da saga em uma pasta e o resto solto, ou no Drive: tudo vai para a
+      // pasta. Menos quando ela é uma mistura de filmes, como "Ação".
+      final count = <String, int>{};
+      for (final t in e.value) {
+        if (path[t] case final p?) count[p.join('/')] = (count[p.join('/')] ?? 0) + 1;
+      }
+      final home = count.keys.where((k) {
+        final inside = path.values.where((p) => p.join('/') == k).length;
+        return count[k]! * 2 >= inside && (inside > 1 || k.split('/').last == normalize(e.value.first.saga!));
+      }).firstOrNull;
+      if (home == null) {
+        if (e.value.length > 1) loose.add(Saga('g${e.key}', e.value.first.saga!, _sorted(e.value)));
+      } else {
+        for (final t in e.value) {
+          path.putIfAbsent(t, () => home.split('/'));
+        }
+      }
+    }
+
+    List<Saga> level(List<Title> inside, int depth) {
+      final by = <String, List<Title>>{};
+      for (final t in inside) {
+        if (path[t]!.length > depth) (by[path[t]!.take(depth + 1).join('/')] ??= []).add(t);
+      }
+      return _byName([
+        for (final e in by.entries)
+          if (e.value.length > 1) Saga('p${e.key}', names[e.key]!, _sorted(e.value), _split(e.value, level(e.value, depth + 1)))
+      ]);
+    }
+
+    return _byName([...loose, ...level([for (final t in films) if (path.containsKey(t)) t], 0)]);
+  }
+
+  /// Uma pasta que só tem outra dentro não ganha mais um nível para abrir.
+  static List<Saga> _split(List<Title> all, List<Saga> parts) =>
+      parts.length == 1 && parts.single.films.length == all.length ? parts.single.parts : parts;
+
+  static List<Title> _sorted(List<Title> l) {
     String when(Title t) => t.date.isNotEmpty ? t.date : '${t.year ?? 9999}';
-    return [
-      for (final e in by.entries)
-        if (e.value.length > 1) Saga(e.key, e.value..sort((a, b) => when(a) != when(b) ? when(a).compareTo(when(b)) : a.name.compareTo(b.name)))
-    ]..sort((a, b) => normalize(a.name).compareTo(normalize(b.name)));
+    return l..sort((a, b) => when(a) != when(b) ? when(a).compareTo(when(b)) : a.name.compareTo(b.name));
+  }
+
+  static List<Saga> _byName(List<Saga> l) => l..sort((a, b) => normalize(a.name).compareTo(normalize(b.name)));
+
+  static Saga? find(List<Saga> all, String id) {
+    for (final s in all) {
+      final f = s.id == id ? s : find(s.parts, id);
+      if (f != null) return f;
+    }
+    return null;
+  }
+
+  /// A coleção mais específica em que o filme está.
+  static Saga? having(List<Saga> all, Title t) {
+    final s = all.where((s) => s.films.contains(t)).firstOrNull;
+    return s == null ? null : having(s.parts, t) ?? s;
   }
 }
 

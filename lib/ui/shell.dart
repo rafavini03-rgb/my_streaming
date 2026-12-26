@@ -186,7 +186,7 @@ class _ContinueCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-        if (x.episode != null) Text('T${x.episode!.s}:E${x.episode!.e} ${x.episode!.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, fontSize: 13)),
+        if (x.episode != null) Text('T${x.episode!.s}:E${x.episode!.number} ${x.episode!.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, fontSize: 13)),
       ]),
     );
   }
@@ -453,11 +453,31 @@ class TitleFacts extends StatelessWidget {
     final n = t.seasons.where((s) => s > 0).length;
     return Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
       if (t.rating > 0) Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFC857)), const SizedBox(width: 3), Text('${t.rating}'.replaceAll('.', ','))]),
+      if (t.age.isNotEmpty) AgeBadge(t.age),
       if (t.year != null) Text('${t.year}'),
       if (t.isSeries) Text(n == 1 ? '1 temporada' : '$n temporadas') else if (t.runtime > 0) Text(minutes(t.runtime)),
       if (t.genres.isNotEmpty) Text(t.genres.take(3).join(', '), style: const TextStyle(color: muted)),
     ]);
   }
+}
+
+/// Classificação indicativa, nas cores usadas no Brasil.
+class AgeBadge extends StatelessWidget {
+  final String age;
+  const AgeBadge(this.age, {super.key});
+  static const _colors = {'L': Color(0xFF00A54F), '6': Color(0xFF00897B), '10': Color(0xFF0C9BD7), '12': Color(0xFFF7C600), '14': Color(0xFFEF7D00), '16': Color(0xFFDB0812), '18': Color(0xFF000000)};
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: age == 'L' ? 'Livre para todos os públicos' : 'Não recomendado para menores de $age anos',
+        excludeSemantics: true,
+        child: Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: _colors[age], borderRadius: BorderRadius.circular(5), border: age == '18' ? Border.all(color: Colors.white54) : null),
+          child: Text(age, style: TextStyle(fontSize: 14, height: 1, fontWeight: FontWeight.w800, color: age == '12' || age == '14' ? Colors.black : Colors.white)),
+        ),
+      );
 }
 
 class _EmptyLibrary extends StatelessWidget {
@@ -481,15 +501,18 @@ class _EmptyLibrary extends StatelessWidget {
 class PosterGrid extends StatelessWidget {
   final List<Title> items;
   final String empty;
-  const PosterGrid(this.items, {super.key, required this.empty});
+  final Widget? header;
+  const PosterGrid(this.items, {super.key, required this.empty, this.header});
   @override
   Widget build(BuildContext context) => items.isEmpty
       ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(empty, textAlign: TextAlign.center, style: const TextStyle(color: muted, fontSize: 16))))
-      : GridView.builder(
-          padding: EdgeInsets.fromLTRB(side(context), 8, side(context), 32),
-          gridDelegate: _grid(context),
-          itemCount: items.length,
-          itemBuilder: (_, i) => Poster(items[i], width: double.infinity));
+      : CustomScrollView(slivers: [
+          if (header != null) SliverToBoxAdapter(child: header),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(side(context), 8, side(context), 32),
+            sliver: SliverGrid.builder(gridDelegate: _grid(context), itemCount: items.length, itemBuilder: (_, i) => Poster(items[i], width: double.infinity)),
+          ),
+        ]);
 }
 
 SliverGridDelegate _grid(BuildContext context) => SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: wide(context) ? 180 : 132, childAspectRatio: 2 / 3, crossAxisSpacing: 10, mainAxisSpacing: 10);
@@ -530,7 +553,8 @@ class SagaGrid extends StatelessWidget {
 
 class SagaRow extends StatelessWidget {
   final List<Saga> items;
-  const SagaRow(this.items, {super.key});
+  final String title;
+  const SagaRow(this.items, {super.key, this.title = 'Sagas'});
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
@@ -538,7 +562,7 @@ class SagaRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: EdgeInsets.symmetric(horizontal: side(context)), child: Text('Sagas', style: TextStyle(fontSize: w ? 21 : 18, fontWeight: FontWeight.w600))),
+        Padding(padding: EdgeInsets.symmetric(horizontal: side(context)), child: Text(title, style: TextStyle(fontSize: w ? 21 : 18, fontWeight: FontWeight.w600))),
         const SizedBox(height: 10),
         SizedBox(
           height: cw * 1.5 + 8,
@@ -558,19 +582,25 @@ class SagaRow extends StatelessWidget {
 
 /// Os filmes de uma saga, na ordem em que saíram.
 class SagaPage extends StatelessWidget {
-  final int id;
+  final String id;
   const SagaPage(this.id, {super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: app,
         builder: (context, _) {
-          final saga = app.sagas.where((s) => s.id == id).firstOrNull;
+          final saga = Saga.find(app.sagas, id);
           return Scaffold(
             appBar: AppBar(title: Text(saga?.name ?? 'Saga')),
             bottomNavigationBar: const CastBar(),
             body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(padding: EdgeInsets.fromLTRB(side(context), 0, side(context), 4), child: const Text('Na ordem de lançamento', style: TextStyle(color: muted))),
-              Expanded(child: PosterGrid(saga?.films ?? const [], empty: 'Esta saga saiu do acervo.')),
+              Expanded(
+                child: PosterGrid(saga?.films ?? const [],
+                    empty: 'Esta saga saiu do acervo.',
+                    header: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (saga != null && saga.parts.isNotEmpty) ...[SagaRow(saga.parts, title: 'Coleções'), const SizedBox(height: 20)],
+                      Padding(padding: EdgeInsets.symmetric(horizontal: side(context)), child: const Text('Na ordem de lançamento', style: TextStyle(color: muted))),
+                    ])),
+              ),
             ]),
           );
         },

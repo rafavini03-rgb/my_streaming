@@ -101,6 +101,6 @@ class H(BaseHTTPRequestHandler):
       return s.out(200,{'episodes':[{'episode_number':e,'name':['A chegada','Maré baixa','O que ficou','Vento norte','Sinais','Retorno'][e%6],'overview':OV,'still_path':f'/s{m[1]}{m[2]}{e}.jpg','air_date':x[2],'runtime':44} for e in range(1,n+1)]})
     m=re.match(r'/(tv|movie)/(\d+)$',p); tv=m[1]=='tv'; i=int(m[2]); x=(T if tv else M)[i]
     s.out(200,{**row(i,x,tv),'overview':OV,'poster_path':f'/p{i}.jpg','backdrop_path':f'/b{i}.jpg','genres':[{'name':G[g]} for g in x[3]],'vote_average':x[4],
-      **({'external_ids':{'imdb_id':x[5]}} if tv else {'imdb_id':x[6],'runtime':x[5]}),'belongs_to_collection':{'id':900,'name':'Linha de Fogo - Coleção','poster_path':'/p3.jpg'} if not tv and i in (3,8) else None,'credits':{'cast':[{'name':n} for n in ['Ana Prado','Caio Lins','Rita Moraes']]}})
+      **({'external_ids':{'imdb_id':x[5]}} if tv else {'imdb_id':x[6],'runtime':x[5]}),**({'content_ratings':{'results':[{'iso_3166_1':'US','rating':'TV-MA'},{'iso_3166_1':'BR','rating':'A16'}]}} if tv else {'release_dates':{'results':[{'iso_3166_1':'BR','release_dates':[{'certification':'','type':1},{'certification':{1:'16',4:'L',7:'L',8:'18'}.get(i,''),'type':3}]}]}}),'belongs_to_collection':{'id':900,'name':'Linha de Fogo - Coleção','poster_path':'/p3.jpg'} if not tv and i in (3,8) else None,'credits':{'cast':[{'name':n} for n in ['Ana Prado','Caio Lins','Rita Moraes']]}})
   do_HEAD=do_GET
 ThreadingHTTPServer(('127.0.0.1',9500),H).serve_forever()

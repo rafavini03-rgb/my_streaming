@@ -35,7 +35,7 @@ class _DetailsPageState extends State<DetailsPage> {
           final version = target == null ? null : app.versions(target, tv: cast.active).firstOrNull;
           final cur = season ?? target?.episode?.s ?? t.seasons.firstOrNull;
           final resuming = target?.progress?.started ?? false;
-          final saga = app.sagas.where((s) => s.films.contains(t)).firstOrNull;
+          final saga = Saga.having(app.sagas, t);
           final similar = [
             for (final x in app.titles)
               if (x.id != t.id && !(saga?.films.contains(x) ?? false) && x.genres.any(t.genres.contains)) x
@@ -80,7 +80,7 @@ class _DetailsPageState extends State<DetailsPage> {
                             child: FilledButton.icon(
                                 onPressed: () => startWatching(context, target),
                                 icon: const Icon(Icons.play_arrow),
-                                label: Text('${resuming ? 'Continuar' : 'Assistir'}${target.episode == null ? '' : ' T${target.episode!.s}:E${target.episode!.e}'}')),
+                                label: Text('${resuming ? 'Continuar' : 'Assistir'}${target.episode == null ? '' : ' T${target.episode!.s}:E${target.episode!.number}'}')),
                           ),
                         if (target != null && version != null && target.files.length > 1) ...[
                           const SizedBox(height: 8),
@@ -226,7 +226,7 @@ class _EpisodeTile extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${e.e}. ${e.title}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                Text('${e.number}. ${e.title}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 Text([if (e.runtime > 0) minutes(e.runtime), if (p?.done ?? false) 'Visto'].join(' · '), style: const TextStyle(color: muted, fontSize: 13)),
                 if (e.overview.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(e.overview, maxLines: w ? 4 : 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, height: 1.4, fontSize: 14))),
               ]),

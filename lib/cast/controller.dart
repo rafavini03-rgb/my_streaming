@@ -65,7 +65,7 @@ class CastController extends ChangeNotifier {
       this.file = f;
       final saved = t.progress;
       await s.load(CastMedia(v.url, t.title.name, mimeOf(f.name),
-          subtitle: t.episode == null ? null : 'T${t.episode!.s}:E${t.episode!.e} ${t.episode!.title}',
+          subtitle: t.episode == null ? null : 'T${t.episode!.s}:E${t.episode!.number} ${t.episode!.title}',
           imageUrl: imageUrl(t.title.poster, 'w500'),
           subUrl: v.subs.firstOrNull?.$1,
           start: from ?? Duration(seconds: saved == null ? 0 : saved.pos),

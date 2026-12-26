@@ -70,10 +70,16 @@ class CatalogSync {
         for (final s in subs[dirOf(f.path)] ?? const <ScannedFile>[])
           if (baseOf(s.path).toLowerCase().startsWith(stem.toLowerCase()))
             SubRef(s.id, baseOf(s.path), subtitleLang(baseOf(s.path), stem))
-      ], f.quality, editionIn('${baseOf(dirOf(f.path))} $name'));
+      ], f.quality, _edition('${baseOf(dirOf(f.path))} $name', p.extra), p.age, p.folder);
       (groups[p.key] ??= TitleGroup(p)).files.add((p, ref));
     }
     return groups;
+  }
+
+  /// Um extra que o app não conhece, "1080p Ultimate Cut", aparece como foi escrito.
+  static String _edition(String name, String? extra) {
+    final known = editionIn(name);
+    return extra == null || editionIn(extra).isNotEmpty ? known : [if (known.isNotEmpty) known, extra].join(' · ');
   }
 
   /// Pastas de primeiro nível com dois ou mais títulos viram catálogos. A
@@ -203,6 +209,7 @@ class CatalogSync {
     final isNew = old == null || old.deleted;
     final oldFiles = {for (final f in t.allFiles) '${f.scope}/${f.id}'};
     final oldEpisodes = {for (final e in t.episodes) e.key: e};
+    final oldLast = {for (final e in t.episodes) e.key: e.last};
     _strip(t, scope);
 
     if (id.startsWith('x')) {
@@ -216,8 +223,8 @@ class CatalogSync {
       }
     } else {
       t.tmdbId = int.parse(id.substring(1));
-      // Títulos novos, os de antes das sagas, e uma revisão a cada duas semanas.
-      if (t.metaAt == 0 || !tv && t.sagaId == null || now - t.metaAt > 14 * _day) {
+      // Títulos novos, os de antes das sagas e da classificação, e uma revisão a cada duas semanas.
+      if (t.metaAt == 0 || t.rated == null || !tv && t.sagaId == null || now - t.metaAt > 14 * _day) {
         try {
           await tmdb.fill(t);
         } catch (_) {
@@ -234,6 +241,8 @@ class CatalogSync {
         final s = p.season ?? 1, n = p.episode ?? ++guess;
         final k = Episode.keyOf(s, n);
         final ep = eps[k] ??= (oldEpisodes[k] ?? Episode(s, n));
+        // Um arquivo só daquele episódio vale mais que um com vários juntos.
+        if (ep.files.isEmpty || p.lastEpisode == null) ep.last = p.lastEpisode;
         ep.files = [...ep.files, f];
       }
       t.episodes = eps.values.toList()
@@ -246,7 +255,7 @@ class CatalogSync {
         final refreshed = t.metaAt >= now;
         final need = {
           for (final e in t.episodes)
-            if (refreshed || !oldEpisodes.containsKey(e.key)) e.s
+            if (refreshed || !oldEpisodes.containsKey(e.key) || oldLast[e.key] != e.last) e.s
         };
         for (final s in need) {
           onStatus?.call('Organizando ${t.name}, temporada $s');
@@ -254,12 +263,13 @@ class CatalogSync {
           for (final e in t.episodes.where((e) => e.s == s)) {
             final m = meta[e.e];
             if (m == null) continue;
+            final more = [for (var n = e.e + 1; n <= (e.last ?? 0); n++) ?meta[n]];
             e
-              ..name = m.name
+              ..name = {m.name, for (final x in more) x.name}.where((n) => n.isNotEmpty).join(' / ')
               ..overview = m.overview
               ..still = m.still
               ..airDate = m.airDate
-              ..runtime = m.runtime;
+              ..runtime = more.fold(m.runtime, (a, x) => a + x.runtime);
           }
         }
       }

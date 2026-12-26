@@ -116,6 +116,28 @@ void main() {
     expect(has('m1'), isTrue);
   }, skip: !on);
 
+  test('biblioteca Meu Streaming: pastas, idade, coleção, 4K e episódio duplo', () async {
+    const r = 'Meu Streaming';
+    film('$r/Filmes/Velozes & Furiosos!/Velozes e Furiosos (2001) 1080p IMAX {14}.mp4');
+    film('$r/Filmes/Velozes & Furiosos!/Mar Aberto (2015) 720p {L}.mp4');
+    film('$r/4K/Filmes/Velozes e Furiosos (2001) 2160p {14}.mp4');
+    film('$r/Séries/Rota 9 {12}/Temporada 1/Rota 9 S01E01-E02 720p.mp4');
+    film('$r/Séries/Rota 9 {12}/Temporada 1/Rota 9 S01E03 720p.mp4.parcial');
+    Directory('${films.path}/$r/Shows').createSync();
+    await until(() => has('m10') && has('m6') && has('t51'));
+    final v = amigo.catalog['m10']!, s = amigo.catalog['t51']!;
+    expect([v.files.length, v.age, v.sagaId], [2, '14', 0]);
+    expect([for (final f in v.files) f.edition], containsAll(['', 'IMAX']));
+    expect([amigo.sagas.single.name, amigo.sagas.single.films.length], ['Velozes & Furiosos!', 2]);
+    expect([s.age, s.episodes.single.number, s.episodes.single.title], ['12', '1-2', 'Maré baixa / O que ficou']);
+    expect(amigo.catalog['m1']!.age, '16', reason: 'sem idade no nome, vale a do TMDB');
+    expect(amigo.catalog['t50']!.age, '16');
+    final url = (await amigo.resolve(v.files.first)).url;
+    expect((await web.get(Uri.parse(url), headers: {'range': 'bytes=0-9'})).bodyBytes.length, 10);
+    Directory('${films.path}/$r').deleteSync(recursive: true);
+    await until(() => !has('m10') && !has('t51'));
+  }, skip: !on);
+
   test('pasta vazia ou ausente não esvazia o acervo', () async {
     final away = films.renameSync('${dir.path}/fora');
     await Future.delayed(const Duration(seconds: 3));

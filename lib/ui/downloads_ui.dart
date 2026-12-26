@@ -154,7 +154,7 @@ class DownloadFolder {
               final x = _ep(a), y = _ep(b);
               return x.$1 != y.$1 ? x.$1.compareTo(y.$1) : x.$2.compareTo(y.$2);
             })),
-      for (final s in sagas) DownloadFolder('g${s.id}', s.name, Icons.movie_filter_outlined, [for (final t in s.films) films.firstWhere((d) => d.titleId == t.id)]),
+      for (final s in sagas) DownloadFolder(s.id, s.name, Icons.movie_filter_outlined, [for (final t in s.films) films.firstWhere((d) => d.titleId == t.id)]),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return [if (loose.isNotEmpty) DownloadFolder('m', 'Filmes', Icons.movie_outlined, loose), if (shows.isNotEmpty) DownloadFolder('w', 'Shows', Icons.music_note_outlined, shows), ...folders];
   }
@@ -236,7 +236,7 @@ class DownloadsTab extends StatelessWidget {
 
   static String _episodeName(DownloadItem d) {
     final e = _title(d).episode(d.key) ?? Title.fromMap(d.titleId, d.snapshot).episode(d.key);
-    return e == null ? d.label : '${e.e}. ${e.title}';
+    return e == null ? d.label : '${e.number}. ${e.title}';
   }
 
   Widget _erase(BuildContext context, String name, List<DownloadItem> items) => IconButton(

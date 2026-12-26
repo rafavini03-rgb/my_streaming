@@ -2,9 +2,13 @@
 class ParsedFile {
   final String title;
   final int? year, season, episode;
+  final int? lastEpisode; // arquivo com mais de um episódio: S01E01-E02
   final String? imdbId;
   final String? category;
-  const ParsedFile(this.title, {this.year, this.season, this.episode, this.imdbId, this.category});
+  final String? age; // classificação escrita entre chaves: "L", "6"… "18"
+  final String? folder; // coleção dentro de Filmes: "Marvel/Homem Aranha"
+  final String? extra; // o que vem depois da resolução: "IMAX"
+  const ParsedFile(this.title, {this.year, this.season, this.episode, this.lastEpisode, this.imdbId, this.category, this.age, this.folder, this.extra});
   bool get isEpisode => episode != null;
   String get key => imdbId ?? '${isEpisode ? 'tv' : 'mv'}:${normalize(title)}${isEpisode ? '' : ':${year ?? ''}'}';
   @override
@@ -19,6 +23,9 @@ const kidsFolders = {'infantil', 'infantis', 'kids', 'criancas', 'desenhos', 'de
 
 /// Pastas de shows de música, em qualquer nível.
 const showFolders = {'show', 'shows', 'shows musicais', 'shows de musica', 'shows ao vivo', 'musica ao vivo', 'concertos', 'dvds de shows'};
+
+/// Pastas em que tudo é filme, e cada subpasta é uma coleção.
+const filmFolders = {'filme', 'filmes', 'movie', 'movies'};
 
 const _from = 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿ';
 const _to = 'aaaaaaceeeeiiiinooooouuuuyy';
@@ -52,6 +59,12 @@ final _tags = RegExp(
     caseSensitive: false);
 
 final _leading = RegExp(r'^(?:[\s\-–(\[]*\b(?:2160p|1080p|720p|480p|8k|4k|uhd|full ?hd|imax)\b[\s\-–)\]]*)+', caseSensitive: false);
+
+// Nomes no padrão "Título (Ano) 1080p IMAX {14}" e "Série S01E02 - Título 720p".
+// Neles o título é exatamente o que está escrito, mesmo com palavras como "Web".
+final _film = RegExp(r'^(.+) \((\d{4})\) \d{3,4}p(?: ([^{}]+?))?(?: \{(?:L|6|10|12|14|16|18)\})?$');
+final _age = RegExp(r'\{\s*(L|6|10|12|14|16|18)\s*\}', caseSensitive: false);
+final _until = RegExp(r'^\s?-?\s?(?:e|ep)\s?(\d{1,4})(?:\D|$)', caseSensitive: false);
 
 String _spaces(String s) => s.replaceAll(RegExp(r'[._]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
@@ -102,6 +115,10 @@ ParsedFile? parsePath(String path) {
     return null;
   }
 
+  final folderAge = parts.reversed.map(_age.firstMatch).nonNulls.firstOrNull;
+  final age = (_age.firstMatch(base) ?? folderAge)?.group(1)!.toUpperCase();
+  final typeDir = parts.lastIndexWhere((d) => filmFolders.contains(normalize(d)));
+
   String? imdb = _imdb.stringMatch(base);
   for (final d in parts.reversed) {
     imdb ??= _imdb.stringMatch(d);
@@ -122,16 +139,21 @@ ParsedFile? parsePath(String path) {
     }
   }
 
-  int? season, episode;
+  // Dentro de Filmes, "Star Wars Episódio 4" é um filme.
+  final inFilms = typeDir >= 0 && dirSeason == null;
+  int? season, episode, last;
   var before = '';
   final show = parts.any((d) => showFolders.contains(normalize(d)));
-  final m = _se.firstMatch(name) ?? _long.firstMatch(name) ?? (show ? null : _nx.firstMatch(name));
+  final m = _se.firstMatch(name) ?? (inFilms ? null : _long.firstMatch(name) ?? (show ? null : _nx.firstMatch(name)));
   if (m != null) {
     season = int.parse(m.group(1)!);
     episode = int.parse(m.group(2)!);
     before = name.substring(0, m.start);
+    final digits = m.start + m.group(0)!.lastIndexOf(m.group(2)!) + m.group(2)!.length;
+    final to = int.tryParse(_until.firstMatch(name.substring(digits))?.group(1) ?? '') ?? 0;
+    if (to > episode && to - episode < 10) last = to;
   } else {
-    final x = show && dirSeason == null ? null : _ep.firstMatch(name) ?? (dirSeason != null ? _lead.firstMatch(name) ?? _dash.firstMatch(name) : null);
+    final x = (show || inFilms) && dirSeason == null ? null : _ep.firstMatch(name) ?? (dirSeason != null ? _lead.firstMatch(name) ?? _dash.firstMatch(name) : null);
     if (x != null) {
       season = dirSeason ?? 1;
       episode = int.parse(x.group(1)!);
@@ -167,15 +189,16 @@ ParsedFile? parsePath(String path) {
       if (d != null) (t, y) = cleanTitle(d);
     }
     if (t.isEmpty) t = cleanTitle(base).$1;
-    return ParsedFile(t, year: y, season: season, episode: episode, imdbId: imdb, category: category);
+    return ParsedFile(t, year: y, season: season, episode: episode, lastEpisode: last, imdbId: imdb, category: category, age: age);
   }
 
   if (category == 'Shows') {
     final (t, y) = cleanShow(base);
-    return ParsedFile(t.isEmpty ? name : t, year: y, imdbId: imdb, category: category);
+    return ParsedFile(t.isEmpty ? name : t, year: y, imdbId: imdb, category: category, age: age);
   }
 
-  var (t, y) = cleanTitle(base);
+  final exact = _film.firstMatch(base.trim());
+  var (t, y) = exact == null ? cleanTitle(base) : (exact.group(1)!.trim(), int.parse(exact.group(2)!));
   if (y == null && parts.isNotEmpty) {
     final c = cleanTitle(parts.last);
     if (c.$2 != null && c.$1.isNotEmpty) (t, y) = c;
@@ -183,7 +206,16 @@ ParsedFile? parsePath(String path) {
   // "Premonição 6/IMAX 4K.mkv": o nome está na pasta.
   if (t.isEmpty && titleDir(parts.length - 1) != null) (t, y) = cleanTitle(parts.last);
   if (t.isEmpty) t = name;
-  return ParsedFile(t, year: y, imdbId: imdb, category: category);
+  final folder = typeDir < 0 ? '' : [for (final d in parts.skip(typeDir + 1)) if (_isCollection(d)) d.replaceAll(_age, '').trim()].join('/');
+  return ParsedFile(t, year: y, imdbId: imdb, category: category, age: age, folder: folder.isEmpty ? null : folder, extra: exact?.group(3));
+}
+
+/// "Rocky" e "Marvel" são coleções. "4K", "Novos", "Infantil" e a pasta de um
+/// filme só, "A Origem (2010)", não são.
+bool _isCollection(String dir) {
+  if (isGeneric(dir) || kidsFolders.contains(normalize(dir)) || showFolders.contains(normalize(dir))) return false;
+  final (t, y) = cleanTitle(dir);
+  return y == null && normalize(t).isNotEmpty && _tags.matchAsPrefix(t)?.end != t.length && !_imdb.hasMatch(dir);
 }
 
 /// Idioma de uma legenda pelo final do nome: "Filme.pt-BR.srt" → "pt-br".

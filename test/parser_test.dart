@@ -140,6 +140,68 @@ void main() {
     expect(AppConfig.parse('qualquer coisa'), isNull);
   });
 
+  group('biblioteca Meu Streaming', () {
+    const r = 'Meu Streaming';
+    void lib(String path, List<Object?> want) => test(path, () {
+          final p = parsePath('$r/$path')!;
+          expect([p.title, p.year, p.season, p.episode, p.lastEpisode, p.category, p.age, p.folder, p.extra], want);
+        });
+    lib('Filmes/RAMBO/Rambo - Até o Fim (2019) 1080p {18}.mkv', ['Rambo - Até o Fim', 2019, null, null, null, null, '18', 'RAMBO', null]);
+    lib('Filmes/Velozes e Furiosos/Velozes e Furiosos (2001) 1080p IMAX {14}.mkv', ['Velozes e Furiosos', 2001, null, null, null, null, '14', 'Velozes e Furiosos', 'IMAX']);
+    lib('Filmes/Marvel/Homem Aranha/Tom Holland/Homem-Aranha - Sem Volta para Casa (2021) 720p Versão Estendida {12}.mp4',
+        ['Homem-Aranha - Sem Volta para Casa', 2021, null, null, null, null, '12', 'Marvel/Homem Aranha/Tom Holland', 'Versão Estendida']);
+    lib('Filmes/Monstros S.A/Monstros S.A. (2001) 1080p {L}.mkv', ['Monstros S.A.', 2001, null, null, null, null, 'L', 'Monstros S.A', null]);
+    lib('Filmes/Star Wars Episódio 4 (1977) 1080p {10}.mkv', ['Star Wars Episódio 4', 1977, null, null, null, null, '10', null, null]);
+    lib('Filmes/2001 - Uma Odisseia no Espaço (1968) 1080p {10}.mkv', ['2001 - Uma Odisseia no Espaço', 1968, null, null, null, null, '10', null, null]);
+    lib('4K/Filmes/Velozes e Furiosos (2001) 2160p {14}.mkv', ['Velozes e Furiosos', 2001, null, null, null, null, '14', null, null]);
+    lib('Séries/How I Met Your Mother {12}/Temporada 1/How I Met Your Mother S01E01 720p.mp4', ['How I Met Your Mother', null, 1, 1, null, null, '12', null, null]);
+    lib('Séries/How I Met Your Mother {12}/Temporada 9/How I Met Your Mother S09E23-E24 - Last Forever 720p.mp4', ['How I Met Your Mother', null, 9, 23, 24, null, '12', null, null]);
+    lib('Séries/Breaking Bad {16}/Temporada 4/Breaking Bad S04E01E02 - Box Cutter 720p.mp4', ['Breaking Bad', null, 4, 1, 2, null, '16', null, null]);
+    lib('Séries/Breaking Bad {16}/Temporada 4/Breaking Bad S04E01 - Box Cutter 720p.mp4', ['Breaking Bad', null, 4, 1, null, null, '16', null, null]);
+    lib('Shows/Coldplay - Live in São Paulo (2017) 1080p.mp4', ['Coldplay - Live in São Paulo', 2017, null, null, null, 'Shows', null, null, null]);
+
+    test('4K e 1080p são duas versões, com legenda, e cópia pela metade fica de fora', () {
+      final g = CatalogSync.group('hd:x', [
+        for (final (i, n) in [
+          'Filmes/Velozes e Furiosos/Velozes e Furiosos (2001) 1080p IMAX {14}.mkv',
+          'Filmes/Velozes e Furiosos/Velozes e Furiosos (2001) 1080p IMAX {14}.srt',
+          '4K/Filmes/Velozes e Furiosos (2001) 2160p {14}.mkv',
+          'Filmes/Rocky/Rocky (1976) 1080p Corte Raro {12}.mkv',
+          'Filmes/Rocky/Rocky II (1979) 1080p {12}.mkv.parcial',
+          'Filmes/desktop.ini',
+        ].indexed)
+          ScannedFile('$i', '$r/$n', 1)
+      ]);
+      expect(g.keys, unorderedEquals(['mv:velozes e furiosos:2001', 'mv:rocky:1976']));
+      final v = [for (final (_, f) in g['mv:velozes e furiosos:2001']!.files) f];
+      expect(byQuality(v).map((f) => f.version), ['4K', '1080p · IMAX']);
+      expect(v.expand((f) => f.subs).single.name, endsWith('.srt'));
+      expect(g['mv:rocky:1976']!.files.single.$2.version, '1080p · Corte Raro');
+      final f = FileRef.fromMap(v.last.toMap());
+      expect([f.age, f.folder], ['14', 'Velozes e Furiosos']);
+    });
+  });
+
+  test('coleções pelas pastas, juntando com as do TMDB', () {
+    Title film(String id, String? dir, [int saga = 0, String name = '', String? age]) => Title(id, false,
+        name: id, year: 2000, sagaId: saga, saga: saga == 0 ? null : name, rated: '10', files: [FileRef('hd', id, '$id.mkv', 1, const [], 0, '', age, dir)]);
+    final all = [
+      film('a1', 'Marvel/Homem Aranha/Tom Holland', 1, 'Homem-Aranha (MCU)'), film('a2', 'Marvel/Homem Aranha/Tom Holland', 1, 'Homem-Aranha (MCU)'),
+      film('a3', 'Marvel/Homem Aranha'), film('a4', 'Marvel'), film('a5', null, 1, 'Homem-Aranha (MCU)'),
+      film('r1', 'RAMBO', 2, 'Rambo'), film('r2', null, 2, 'Rambo'),
+      film('h1', 'Ação', 3, 'Harry Potter'), film('h2', null, 3, 'Harry Potter'), film('x1', 'Ação'), film('x2', 'Ação'),
+      film('u1', 'Pai/Filho'), film('u2', 'Pai/Filho'), film('s1', 'Sozinho'),
+    ];
+    final s = Saga.of(all);
+    expect([for (final x in s) '${x.name} ${x.films.length}'], ['Ação 3', 'Harry Potter 2', 'Marvel 5', 'Pai 2', 'RAMBO 2']);
+    expect(s[2].parts.single.name, 'Homem Aranha');
+    expect([for (final t in s[2].parts.single.parts.single.films) t.id], ['a1', 'a2', 'a5']);
+    expect(s[3].parts, isEmpty);
+    expect(Saga.having(s, all.first)!.name, 'Tom Holland');
+    expect(Saga.find(s, Saga.having(s, all.first)!.id)!.films.length, 3);
+    expect([film('z', null).age, film('z', null, 0, '', '18').age], ['10', '18']);
+  });
+
   test('nome da saga sem a palavra coleção', () {
     for (final n in ['Velozes e Furiosos - Coleção', 'Velozes e Furiosos (Coleção)', 'Coleção Velozes e Furiosos', 'Velozes e Furiosos Collection']) {
       expect(Tmdb.sagaName(n), 'Velozes e Furiosos');

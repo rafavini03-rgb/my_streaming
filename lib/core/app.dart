@@ -43,7 +43,7 @@ class PlayTarget {
   const PlayTarget(this.title, this.episode, this.progress);
   String get key => episode?.key ?? 'm';
   List<FileRef> get files => episode?.files ?? title.files;
-  String get label => episode == null ? title.name : '${title.name} · T${episode!.s}:E${episode!.e} ${episode!.title}';
+  String get label => episode == null ? title.name : '${title.name} · T${episode!.s}:E${episode!.number} ${episode!.title}';
 }
 
 /// Estado do aplicativo inteiro. As telas só leem daqui e chamam estes métodos.

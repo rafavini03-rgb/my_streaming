@@ -158,7 +158,7 @@ class Tmdb {
   /// Preenche o título com os dados do TMDB, sem mexer nos arquivos.
   Future<void> fill(Title t) async {
     final path = '${t.isSeries ? 'tv' : 'movie'}/${t.tmdbId}';
-    final m = await _get(path, {'append_to_response': 'external_ids,credits'});
+    final m = await _get(path, {'append_to_response': 'external_ids,credits,${t.isSeries ? 'content_ratings' : 'release_dates'}'});
     t.name = (m['title'] ?? m['name'] ?? t.name) as String;
     t.originalName = (m['original_title'] ?? m['original_name'] ?? '') as String;
     t.overview = m['overview'] as String? ?? '';
@@ -166,6 +166,7 @@ class Tmdb {
     final date = '${m['release_date'] ?? m['first_air_date'] ?? ''}';
     t.date = date;
     t.year = date.length >= 4 ? int.tryParse(date.substring(0, 4)) : t.year;
+    t.rated = _brazil(m);
     final saga = m['belongs_to_collection'] as Map?;
     t.sagaId = (saga?['id'] as num?)?.toInt() ?? 0;
     t.saga = saga == null ? null : sagaName('${saga['name']}');
@@ -183,6 +184,18 @@ class Tmdb {
     t.rating = double.parse(((m['vote_average'] as num?) ?? 0).toStringAsFixed(1));
     t.runtime = (m['runtime'] as num?)?.toInt() ?? 0;
     t.metaAt = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// Classificação indicativa do Brasil; vazia se o TMDB não tiver.
+  static String _brazil(Map m) {
+    final all = ((m['content_ratings'] ?? m['release_dates']) as Map?)?['results'] as List? ?? const [];
+    final br = all.where((r) => r['iso_3166_1'] == 'BR').firstOrNull as Map?;
+    final found = [
+      if (br?['rating'] != null) '${br!['rating']}',
+      for (final d in br?['release_dates'] as List? ?? const []) '${d['certification'] ?? ''}',
+    ];
+    // "A14" é a autoclassificação, com a mesma idade.
+    return found.map((s) => RegExp(r'^A?(L|6|10|12|14|16|18)$').firstMatch(s.trim())?.group(1)).nonNulls.firstOrNull ?? '';
   }
 
   /// "Velozes e Furiosos - Coleção" vira "Velozes e Furiosos".
